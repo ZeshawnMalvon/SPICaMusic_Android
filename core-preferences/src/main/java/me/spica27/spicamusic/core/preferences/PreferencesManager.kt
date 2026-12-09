@@ -48,6 +48,9 @@ class PreferencesManager(
         val VOCAL_AMOUNT = stringPreferencesKey("vocal_amount")
         val BASS_ENABLED = booleanPreferencesKey("bass_enabled")
         val BASS_AMOUNT = stringPreferencesKey("bass_amount")
+
+        // DSP 总旁路（诊断用）：true = 全部音效直通，PCM 不进原生引擎，用来对比车机 CPU 占用。
+        val DSP_BYPASS_ENABLED = booleanPreferencesKey("dsp_bypass_enabled")
         val SCAN_MIN_DURATION_SEC = stringPreferencesKey("scan_min_duration_sec")
         val SCAN_MIN_FILE_SIZE_KB = stringPreferencesKey("scan_min_file_size_kb")
         val SCAN_ENABLED_FORMATS = stringPreferencesKey("scan_enabled_formats")

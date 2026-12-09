@@ -10,7 +10,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import me.spica27.spicamusic.audioeffects.AudioEffectsApplier
+import me.spica27.spicamusic.feature.player.domain.PlayerUseCases
 import me.spica27.spicamusic.feature.settings.domain.SettingsUseCases
+import me.spica27.spicamusic.utils.ProcessCpuSampler
 
 /**
  * 音效配置 ViewModel
@@ -20,6 +22,7 @@ import me.spica27.spicamusic.feature.settings.domain.SettingsUseCases
 @Stable
 class AudioEffectsViewModel(
     private val settingsUseCases: SettingsUseCases,
+    private val player: PlayerUseCases,
 ) : ViewModel() {
     companion object {
         /** 默认目标响度（LUFS），与 Spotify/YouTube 一致 */
@@ -119,6 +122,71 @@ class AudioEffectsViewModel(
     // 加载状态
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    // ── DSP 总旁路（诊断） ──────────────────────────────────────────────
+    /** true = 全部音效直通，PCM 不进原生引擎。 */
+    val dspBypassed: StateFlow<Boolean> =
+        settingsUseCases
+            .getBoolean(SettingsUseCases.Keys.DSP_BYPASS_ENABLED, false)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setDspBypassed(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsUseCases.setBoolean(SettingsUseCases.Keys.DSP_BYPASS_ENABLED, enabled)
+        }
+    }
+
+    /** 一次 CPU 对比的结果；null 字段表示该项还没测。 */
+    data class CpuComparison(
+        val measuring: Boolean = false,
+        val dspOnPercent: Float? = null,
+        val dspOffPercent: Float? = null,
+        val windowMs: Long = 3000L,
+        val error: String? = null,
+    ) {
+        /** DSP 相对直通多消耗的 CPU（百分点），仅两态都有值时可算。 */
+        val extraPercent: Float?
+            get() =
+                if (dspOnPercent != null && dspOffPercent != null) {
+                    dspOnPercent - dspOffPercent
+                } else {
+                    null
+                }
+    }
+
+    private val _cpuComparison = MutableStateFlow(CpuComparison())
+    val cpuComparison: StateFlow<CpuComparison> = _cpuComparison.asStateFlow()
+
+    /**
+     * 自动对比：先恢复 DSP 开测一段，再直通测一段，最后把旁路状态还原为测试前的值。
+     * 直接操作 player（不写持久设置），避免污染用户配置，也不会触发 Applier 反复下发。
+     */
+    fun runCpuComparison() {
+        viewModelScope.launch {
+            if (_cpuComparison.value.measuring) return@launch
+            val restoreBypass = dspBypassed.value
+            val window = 3000L
+            _cpuComparison.value = CpuComparison(measuring = true, windowMs = window)
+            try {
+                // 第一轮：DSP 开
+                player.setDspBypassed(false)
+                val on = ProcessCpuSampler.sample(window)
+                _cpuComparison.value = _cpuComparison.value.copy(dspOnPercent = on)
+
+                // 第二轮：DSP 关（直通）
+                player.setDspBypassed(true)
+                val off = ProcessCpuSampler.sample(window)
+                _cpuComparison.value = _cpuComparison.value.copy(dspOffPercent = off)
+            } catch (e: Exception) {
+                _cpuComparison.value =
+                    _cpuComparison.value.copy(error = e.message ?: e.javaClass.simpleName)
+            } finally {
+                // 还原到测试前的旁路状态。
+                player.setDspBypassed(restoreBypass)
+                _cpuComparison.value = _cpuComparison.value.copy(measuring = false)
+            }
+        }
+    }
 
     /**
      * 设置 EQ 开关

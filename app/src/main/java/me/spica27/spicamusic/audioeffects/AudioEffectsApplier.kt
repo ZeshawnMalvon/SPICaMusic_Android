@@ -106,6 +106,13 @@ class AudioEffectsApplier(
                 .distinctUntilChanged()
                 .collect { player.setBassAmount(it) }
         }
+
+        // DSP 总旁路（诊断开关）：独立于各音效参数，直通时整链不进原生引擎。
+        scope.launch {
+            settings
+                .getBoolean(SettingsUseCases.Keys.DSP_BYPASS_ENABLED, false)
+                .collect { player.setDspBypassed(it) }
+        }
     }
 
     companion object {

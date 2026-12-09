@@ -84,6 +84,11 @@ class SpicaPlayer(
     private val _nativeFftProcessor = NativeFftProcessor(_nativeDspEngine)
     override val fftProcessor: IFFTProcessor = _nativeFftProcessor
 
+    private var _dspSink: SpicaDspAudioSink? = null
+    // Applier 在 Application.onCreate 就下发旁路设置，此时 sink 还没建；缓存下来在 wrap 时补应用。
+    @Volatile
+    private var dspBypassRequested = false
+
     override fun wrapAudioSink(audioSink: androidx.media3.exoplayer.audio.AudioSink): androidx.media3.exoplayer.audio.AudioSink =
         SpicaDspAudioSink(audioSink, _nativeDspEngine) { format ->
             // sink 的 configure 在播放线程上跑：只做一次 StateFlow 更新。
@@ -96,7 +101,20 @@ class SpicaPlayer(
                     dspActive = format.dspActive,
                 )
             }
+        }.also {
+            _dspSink = it
+            it.setBypass(dspBypassRequested)
         }
+
+    override fun setDspBypassed(enabled: Boolean) {
+        dspBypassRequested = enabled
+        val sink = _dspSink
+        sink?.setBypass(enabled)
+        // 同步界面上的「音效是否接管」状态：旁路中显示 false，恢复时用引擎真实配置能力。
+        _audioFormat.update { current ->
+            current.copy(dspActive = !enabled && (sink?.isDspConfigured() ?: false))
+        }
+    }
 
     // 音源格式（onTracksChanged）与输出格式（sink configure）分开写，两个回调谁先到都不会互相覆盖
     private val _audioFormat = MutableStateFlow(AudioFormatInfo())

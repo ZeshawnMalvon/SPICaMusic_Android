@@ -116,6 +116,12 @@ interface IMusicPlayer {
     fun wrapAudioSink(audioSink: AudioSink): AudioSink
 
     /**
+     * DSP 总旁路（诊断用）：true = 全部音效直通，PCM 不进原生引擎。
+     * 用来在车机上对比「有 DSP / 无 DSP」的 CPU 占用；不改变各音效的持久设置。
+     */
+    fun setDspBypassed(enabled: Boolean)
+
+    /**
      * 初始化播放器
      */
     fun init()

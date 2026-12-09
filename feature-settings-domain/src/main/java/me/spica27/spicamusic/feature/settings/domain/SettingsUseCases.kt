@@ -31,6 +31,7 @@ class SettingsUseCases(
         val VOCAL_AMOUNT = PreferencesManager.Keys.VOCAL_AMOUNT
         val BASS_ENABLED = PreferencesManager.Keys.BASS_ENABLED
         val BASS_AMOUNT = PreferencesManager.Keys.BASS_AMOUNT
+        val DSP_BYPASS_ENABLED = PreferencesManager.Keys.DSP_BYPASS_ENABLED
         val SCAN_LAST_COMPLETED_AT = PreferencesManager.Keys.SCAN_LAST_COMPLETED_AT
     }
 

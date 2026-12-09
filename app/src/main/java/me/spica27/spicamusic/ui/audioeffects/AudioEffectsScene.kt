@@ -77,8 +77,29 @@ fun AudioEffectsScreen() {
     val vocalAmount by viewModel.vocalAmount.collectAsStateWithLifecycle()
     val bassEnabled by viewModel.bassEnabled.collectAsStateWithLifecycle()
     val bassAmount by viewModel.bassAmount.collectAsStateWithLifecycle()
+    val dspBypassed by viewModel.dspBypassed.collectAsStateWithLifecycle()
+    val cpuComparison by viewModel.cpuComparison.collectAsStateWithLifecycle()
 
     AboutScaffold(title = stringResource(R.string.settings_sound_effects)) {
+        item {
+            AboutSectionCard(
+                title = stringResource(R.string.dsp_bypass_title),
+                subtitle = stringResource(R.string.dsp_bypass_desc),
+            ) {
+                EffectSwitchRow(
+                    title = stringResource(R.string.dsp_bypass_title),
+                    subtitle = stringResource(R.string.dsp_bypass_desc),
+                    icon = Icons.Default.GraphicEq,
+                    checked = !dspBypassed,
+                    onCheckedChange = { viewModel.setDspBypassed(!it) },
+                )
+                CpuCompareCard(
+                    state = cpuComparison,
+                    onStart = viewModel::runCpuComparison,
+                )
+            }
+        }
+
         item {
             AboutSectionCard(
                 title = stringResource(R.string.audio_effects_section_equalizer),
@@ -500,6 +521,102 @@ private fun VerticalBandSlider(
                         }
                     },
         )
+    }
+}
+
+/** CPU 对比卡片：一键测「DSP 开 / 直通」两态的进程 CPU 占用并显示差异。 */
+@Composable
+private fun CpuCompareCard(
+    state: AudioEffectsViewModel.CpuComparison,
+    onStart: () -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.Large, vertical = Spacing.Small),
+        verticalArrangement = Arrangement.spacedBy(Spacing.Small),
+    ) {
+        Text(
+            text = stringResource(R.string.dsp_cpu_compare_title),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = stringResource(R.string.dsp_cpu_compare_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        // 结果行（有两态数据时显示）
+        val onValue = state.dspOnPercent
+        val offValue = state.dspOffPercent
+        if (onValue != null || offValue != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                onValue?.let {
+                    Text(
+                        text = stringResource(R.string.dsp_cpu_compare_on, it),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                offValue?.let {
+                    Text(
+                        text = stringResource(R.string.dsp_cpu_compare_off, it),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                state.extraPercent?.let {
+                    Text(
+                        text = stringResource(R.string.dsp_cpu_compare_extra, it),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
+            }
+        }
+
+        state.error?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        // 开始按钮：测量中禁用并显示进度文案
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(Shapes.ExtraLargeCornerBasedShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .then(if (!state.measuring) Modifier.clickHighlight(onClick = onStart) else Modifier)
+                    .padding(horizontal = Spacing.Large, vertical = Spacing.Medium),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text =
+                    if (state.measuring) {
+                        val phase =
+                            if (state.dspOnPercent == null) {
+                                stringResource(R.string.dsp_cpu_compare_phase_on)
+                            } else {
+                                stringResource(R.string.dsp_cpu_compare_phase_off)
+                            }
+                        stringResource(R.string.dsp_cpu_compare_measuring, phase)
+                    } else {
+                        stringResource(R.string.dsp_cpu_compare_start)
+                    },
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        }
     }
 }
 

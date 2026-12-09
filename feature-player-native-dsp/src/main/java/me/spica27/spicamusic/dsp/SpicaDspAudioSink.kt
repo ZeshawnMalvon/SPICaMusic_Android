@@ -9,6 +9,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 送往下游（AudioTrack）的 PCM 规格快照。
@@ -48,6 +49,25 @@ class SpicaDspAudioSink(
     private var chunkTimestampUs = 0L
     private var output = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
 
+    /**
+     * DSP 总旁路开关（诊断用）：开启后每块 PCM 直接交给下游 AudioTrack，
+     * 连 JNI / 原生引擎都不进，用来对比「有 DSP / 无 DSP」的车机 CPU 占用。
+     * 与单个音效开关独立：此开关只做整链直通，不改变任何已保存的音效参数。
+     */
+    private val bypassed = AtomicBoolean(false)
+
+    fun setBypass(enabled: Boolean) {
+        if (bypassed.getAndSet(enabled) != enabled) {
+            clearPending()
+            engine.reset()
+        }
+    }
+
+    fun isBypassed(): Boolean = bypassed.get()
+
+    /** 原生引擎已成功配置、可在非旁路态接管 PCM。 */
+    fun isDspConfigured(): Boolean = configured
+
     override fun supportsFormat(format: Format): Boolean =
         getFormatSupport(format) != AudioSink.SINK_FORMAT_UNSUPPORTED
 
@@ -77,6 +97,8 @@ class SpicaDspAudioSink(
         // 每次最多提前处理约 20 ms，避免大块 PCM 在等待写出时一直保留旧音效参数。
         val chunkFrames = (sampleRate / CHUNKS_PER_SECOND).coerceIn(1, MAX_FRAMES)
         // 原生层只接受能逐样本编解码的编码（不含大端浮点和 double），其余由 configure 拒绝后直接旁路。
+        // configure 每次切歌才发生一次（不是逐帧），始终配置以便 bypass 切换时无需重新 configure。
+        // 逐帧的开销全在 handleBuffer，那里由 bypassed 实时判定直接透传。
         configured = linearPcm && engine.isAvailable &&
             engine.configure(format.sampleRate, format.channelCount, format.pcmEncoding, chunkFrames, format.channelMask)
         if (configured) {
@@ -89,7 +111,7 @@ class SpicaDspAudioSink(
                 sampleRate = format.sampleRate.coerceAtLeast(0),
                 channelCount = format.channelCount.coerceAtLeast(0),
                 pcmEncoding = format.pcmEncoding,
-                dspActive = configured,
+                dspActive = configured && !bypassed.get(),
             ),
         )
     }
@@ -99,7 +121,8 @@ class SpicaDspAudioSink(
         presentationTimeUs: Long,
         encodedAccessUnitCount: Int,
     ): Boolean {
-        if (!configured) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        // bypass 可在播放中随时切换：configured 是 configure 时的快照，这里再判一次实时开关。
+        if (!configured || bypassed.get()) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         if (source == null) {
             source = buffer
             sourceStart = buffer.position()

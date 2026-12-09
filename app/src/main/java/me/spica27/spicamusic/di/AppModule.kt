@@ -289,6 +289,7 @@ object AppModule {
             viewModel {
                 AudioEffectsViewModel(
                     settingsUseCases = get<SettingsUseCases>(),
+                    player = get<PlayerUseCases>(),
                 )
             }
 
