@@ -188,7 +188,7 @@ fun FluidMusicBackground(
  * 模糊封面背景的高斯半径（像素）。BlurHash 只有 8x8 低频分量、放大后是色块，
  * 换成正态高斯卷积保留更多封面细节；半径再大才会重新糊到看不出内容。
  */
-private const val COVER_BLUR_RADIUS = 32
+private const val COVER_BLUR_RADIUS = 24
 
 /**
  * 渲染节奏按 60fps 对齐（16ms）而不是 125fps（8ms）：
