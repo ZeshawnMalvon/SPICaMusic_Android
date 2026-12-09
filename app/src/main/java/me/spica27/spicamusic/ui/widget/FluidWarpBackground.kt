@@ -444,10 +444,11 @@ private class FluidWarpRenderer : OpenGlBackgroundRenderer {
     ) {
         surfaceWidth = width.coerceAtLeast(1)
         surfaceHeight = height.coerceAtLeast(1)
-        // 域扭曲 FBO 用半分辨率：内容本身是重度模糊色场，线性放大无可见差异，
-        // 但 warp 通道的填充率成本降为 1/4
-        val warpW = (surfaceWidth / 2).coerceAtLeast(1)
-        val warpH = (surfaceHeight / 2).coerceAtLeast(1)
+        // 域扭曲 FBO 用 1/3 分辨率：内容本身是重度模糊色场（8 次 Kawase 模糊 + 域扭曲），
+        // 线性放大无可见差异。warp shader 每像素跑 4 次 simplex noise，是最重的一级；
+        // 从 1/2 降到 1/3 后填充成本再降到约 4/9，叠加 30fps 节流后总计约为原来的 1/5。
+        val warpW = (surfaceWidth / 3).coerceAtLeast(1)
+        val warpH = (surfaceHeight / 3).coerceAtLeast(1)
         if (warpFbo.framebuffer != 0) deleteFbo(warpFbo)
         warpFbo = createFbo(warpW, warpH)
     }

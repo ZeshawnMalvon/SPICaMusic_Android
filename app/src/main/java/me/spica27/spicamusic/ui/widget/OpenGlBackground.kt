@@ -25,6 +25,9 @@ import timber.log.Timber
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** GL 背景目标 30fps（纳秒）。车机弱 GPU 上 60fps 全屏 shader 是整机 CPU 大头。 */
+private const val MIN_FRAME_INTERVAL_NANOS = 33_000_000L
+
 /** All callbacks run on the same GL thread, with its EGL context current. */
 internal interface OpenGlBackgroundRenderer {
     fun onSurfaceCreated()
@@ -79,6 +82,11 @@ internal class OpenGlTextureView(
     private var enabled = false
     private var released = false
     private var frameScheduled = false
+
+    // 动态背景是缓慢漂移的色场，30fps 与 60fps 肉眼几乎无差别，但 GL 填充率与
+    // shader 运算量直接减半。车机弱 GPU 上这是整机 CPU 的大头（DSP 只占 1-2%）。
+    // 只在这里节流：仍照常 postFrameCallback 维持回调链，否则画面会彻底停住。
+    private var lastRenderFrameNanos = 0L
     private val lifecycleObserver = LifecycleEventObserver { _, _ -> updateRendering() }
 
     init {
@@ -125,6 +133,13 @@ internal class OpenGlTextureView(
         frameScheduled = false
         val currentSession = session ?: return
         if (!currentSession.canRender) return
+        // 30fps 节流：vsync 仍逐帧回调，但只有间隔达标才真正提交 GL 绘制。
+        // 首帧（lastRenderFrameNanos == 0）立即绘制，避免黑屏一帧。
+        if (lastRenderFrameNanos != 0L && frameTimeNanos - lastRenderFrameNanos < MIN_FRAME_INTERVAL_NANOS) {
+            scheduleFrame()
+            return
+        }
+        lastRenderFrameNanos = frameTimeNanos
         // Never queue more than one frame when GL is slower than the display refresh rate.
         if (currentSession.framePending.compareAndSet(false, true)) {
             renderExecutor.execute {
