@@ -167,7 +167,10 @@ fun FluidMusicBackground(
                     component =
                         rememberImageComponent {
                             +CrossfadePlugin(duration = 550)
-                            +BlurHashTransformationPlugin()
+                            // 32x32 放大到全屏约 45 倍，糊到看不出封面内容。
+                            // BlurHash 编码为 8x8 分量，128px 已能还原全部细节，
+                            // 再高不会更清晰，只是徒增位图内存。
+                            +BlurHashTransformationPlugin(decodeWidth = 128, decodeHeight = 128)
                         },
                 )
                 Box(
