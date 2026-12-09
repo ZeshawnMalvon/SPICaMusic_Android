@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skydoves.landscapist.components.rememberImageComponent
 import com.skydoves.landscapist.crossfade.CrossfadePlugin
 import com.skydoves.landscapist.image.LandscapistImage
+import com.skydoves.landscapist.transformation.blur.BlurTransformationPlugin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.Job
@@ -44,7 +45,6 @@ import me.spica27.spicamusic.player.api.IFFTProcessor
 import me.spica27.spicamusic.ui.adaptive.CarMode
 import me.spica27.spicamusic.ui.player.LocalPlayerViewModel
 import me.spica27.spicamusic.ui.settings.SettingsViewModel
-import me.spica27.spicamusic.utils.blurhash.BlurHashTransformationPlugin
 import org.koin.compose.viewmodel.koinViewModel
 import timber.log.Timber
 import java.util.concurrent.Executors
@@ -167,10 +167,10 @@ fun FluidMusicBackground(
                     component =
                         rememberImageComponent {
                             +CrossfadePlugin(duration = 550)
-                            // 32x32 放大到全屏约 45 倍，糊到看不出封面内容。
-                            // BlurHash 编码为 8x8 分量，128px 已能还原全部细节，
-                            // 再高不会更清晰，只是徒增位图内存。
-                            +BlurHashTransformationPlugin(decodeWidth = 128, decodeHeight = 128)
+                            // 高斯模糊直接对原图做卷积（native 多线程，API30 可用），
+                            // 比 BlurHash 保留更多中频细节，不会有放大后的方块感。
+                            // radius 是像素半径，内部按 25 上限分多趟完成。
+                            +BlurTransformationPlugin(radius = COVER_BLUR_RADIUS)
                         },
                 )
                 Box(
@@ -183,6 +183,12 @@ fun FluidMusicBackground(
         }
     }
 }
+
+/**
+ * 模糊封面背景的高斯半径（像素）。BlurHash 只有 8x8 低频分量、放大后是色块，
+ * 换成正态高斯卷积保留更多封面细节；半径再大才会重新糊到看不出内容。
+ */
+private const val COVER_BLUR_RADIUS = 48
 
 /**
  * 渲染节奏按 60fps 对齐（16ms）而不是 125fps（8ms）：
