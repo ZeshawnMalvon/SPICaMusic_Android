@@ -1,0 +1,76 @@
+plugins {
+  alias(libs.plugins.android.library)
+  id 'com.google.devtools.ksp'
+  id 'org.jetbrains.kotlin.plugin.parcelize'
+}
+
+android {
+  namespace = 'me.spica27.spicamusic.storage'
+  compileSdk = 37
+
+  defaultConfig {
+    minSdk = 29
+    targetSdk = 36
+
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    consumerProguardFiles "consumer-rules.pro"
+  }
+
+  buildTypes {
+    release {
+      minifyEnabled = false
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+    }
+  }
+
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+  }
+
+  // 迁移测试从导出的 schema 构造旧版本数据库
+  sourceSets {
+    androidTest.assets.srcDirs += files("$projectDir/schemas")
+  }
+
+}
+
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
+  arg("room.generateKotlin", "true")
+}
+
+dependencies {
+  // Common module
+  api project(':common')
+  implementation project(':core-preferences')
+  implementation fileTree(dir: "libs", include: ["*.jar", "*.aar"])
+  implementation libs.androidx.core.ktx
+  implementation libs.androidx.lifecycle.runtime.ktx
+
+  // Room
+  api libs.androidx.room.runtime
+  ksp libs.androidx.room.compiler
+  api libs.androidx.room.paging
+
+  // Paging
+  api libs.androidx.paging.runtime
+
+  // DataStore
+  api libs.androidx.datastore.preferences
+
+  // Coroutines
+  implementation libs.kotlinx.coroutines.guava
+  implementation libs.kotlinx.serialization.json
+  implementation(libs.taglib)
+
+  // Koin
+  api libs.koin.androidx.compose
+  implementation libs.timber
+
+  // WebDAV（PROPFIND 需要能发任意 HTTP 方法的客户端，HttpURLConnection 不行）
+  implementation libs.okhttp
+  testImplementation libs.junit
+  androidTestImplementation libs.androidx.junit
+  androidTestImplementation libs.androidx.espresso.core
+}

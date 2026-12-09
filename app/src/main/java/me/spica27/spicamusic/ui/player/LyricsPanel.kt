@@ -1,0 +1,212 @@
+package me.spica27.spicamusic.ui.player
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.common.collect.ImmutableList
+import kotlinx.coroutines.launch
+import me.spica27.spicamusic.R
+import me.spica27.spicamusic.core.preferences.PreferencesManager
+import me.spica27.spicamusic.ui.navigation.LocalBackStack
+import me.spica27.spicamusic.ui.navigation.LyricsSourceRoute
+import me.spica27.spicamusic.ui.widget.FloatingLyricsToolbar
+import me.spica27.spicamusic.ui.widget.LyricsDisplayMode
+import me.spica27.spicamusic.ui.widget.LyricsDisplayOptions
+import me.spica27.spicamusic.ui.widget.LyricsTextAlignment
+import me.spica27.spicamusic.ui.widget.LyricsUI
+import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinActivityViewModel
+import kotlin.math.roundToInt
+
+/**
+ * 歌词面板
+ *
+ * 通用歌词展示组件，通过 [displayMode] 适配不同容器：
+ * 全屏页面（[LyricsDisplayMode.Fullscreen]）、封面卡片等小尺寸场景（[LyricsDisplayMode.Compact]），
+ * 以及车机播放页右侧常驻栏（[LyricsDisplayMode.Car]）。
+ *
+ * 功能：
+ * - 自动搜索歌词，优先使用缓存
+ * - 歌词偏移量调节（持久化到数据库）
+ * - 多歌词源切换（通过预览面板选择后缓存）
+ * - AMLL 扩展字段显示策略（翻译版本、Ruby、敏感词、段落和歌手标签）
+ *
+ * [toolbarBottomInset] 用于给宿主的底部播放控制预留空间。
+ */
+@Composable
+fun LyricsPanel(
+    modifier: Modifier = Modifier,
+    displayMode: LyricsDisplayMode = LyricsDisplayMode.Fullscreen,
+    displayOptions: LyricsDisplayOptions = LyricsDisplayOptions(),
+    toolbarBottomInset: Dp = 0.dp,
+) {
+    // Activity 作用域共享实例：与 mini 歌词同源，
+    // 此处切换歌词源 / 调整偏移量会同步反映到 mini 歌词
+    val viewModel: LyricsViewModel = koinActivityViewModel()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val backStack = LocalBackStack.current
+
+    // 歌词显示设置（字号 / 行对齐）：全局持久化，工具栏修改后所有歌词面板即时生效
+    val preferencesManager: PreferencesManager = koinInject()
+    val scope = rememberCoroutineScope()
+    val savedFontScale by preferencesManager
+        .getFloat(PreferencesManager.Keys.LYRICS_FONT_SCALE, 1f)
+        .collectAsStateWithLifecycle(initialValue = 1f)
+    val fontScale = savedFontScale.coerceIn(0.8f, 1.6f)
+    val savedTextAlign by preferencesManager
+        .getString(PreferencesManager.Keys.LYRICS_TEXT_ALIGN, LyricsTextAlignment.Voice.name)
+        .collectAsStateWithLifecycle(initialValue = LyricsTextAlignment.Voice.name)
+    val textAlignment =
+        remember(savedTextAlign) {
+            LyricsTextAlignment.entries.firstOrNull { it.name == savedTextAlign }
+                ?: LyricsTextAlignment.Voice
+        }
+    val effectiveOptions =
+        remember(displayOptions, fontScale, textAlignment) {
+            displayOptions.copy(fontScale = fontScale, textAlignment = textAlignment)
+        }
+
+    // 当前播放时间（帧级更新，保留在 Composable 中因为依赖逐帧对齐）
+    // 首帧直接使用播放器的真实位置，避免先以 0ms 完成一次错误的歌词定位，
+    // 随后又把实际当前行当成普通 index 切换从视口底部动画进入。
+    // 只让时钟状态在真正消费它的 LyricsUI 绘制/派生计算阶段被读取；
+    // 不把每帧变化的 Long 作为 LyricsPanel/LyricsUI 的组合参数。
+    val currentTimeState = remember { mutableLongStateOf(viewModel.getCurrentPositionMs()) }
+    val lyricsOffsetState = rememberUpdatedState(uiState.lyricsOffsetMs)
+    val currentTimeProvider =
+        remember {
+            { currentTimeState.longValue + lyricsOffsetState.value }
+        }
+    // 仅前台时更新播放进度。repeatOnLifecycle(STARTED) 切后台真正取消、回前台重启；
+    // withFrameNanos 走 Compose 可暂停帧时钟。（详见 MiniLyric 同处注释。）
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                withFrameNanos { }
+                currentTimeState.longValue = viewModel.getCurrentPositionMs()
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            uiState.isLoading -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(48.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            uiState.errorMessage != null -> {
+                Text(
+                    text = uiState.errorMessage!!,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+            uiState.lyricsSuppressed -> {
+                Text(
+                    text = stringResource(R.string.lyrics_no_match_selected),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+            uiState.displayed != null -> {
+                val displayed = uiState.displayed!!
+                // 面板每帧随 currentTime 重组，若在此每帧 copyOf 会全量拷贝整份歌词。
+                // 按 items 身份缓存：只有歌词本身变化才重建。
+                val lyricList = remember(displayed) { ImmutableList.copyOf(displayed.items) }
+                LyricsUI(
+                    modifier = Modifier.fillMaxSize(),
+                    lyric = lyricList,
+                    currentTimeProvider = currentTimeProvider,
+                    displayMode = displayMode,
+                    displayOptions = effectiveOptions,
+                    isSynced = displayed.isSynced,
+                    onSeekToTime = { posMs ->
+                        viewModel.seekTo(posMs - uiState.lyricsOffsetMs)
+                    },
+                )
+            }
+            else -> {
+                Text(
+                    text = stringResource(R.string.waiting_to_play),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        // 浮动工具栏（右下角）：切换入口常驻，保证无内嵌/在线时仍可进入选择本地文件
+        val toolbarEnd =
+            when (displayMode) {
+                LyricsDisplayMode.Compact -> 12.dp
+                LyricsDisplayMode.Car -> 24.dp
+                LyricsDisplayMode.Fullscreen -> 16.dp
+            }
+        val toolbarBottom =
+            when (displayMode) {
+                LyricsDisplayMode.Compact -> 12.dp
+                LyricsDisplayMode.Car -> 32.dp
+                LyricsDisplayMode.Fullscreen -> 24.dp
+            }
+        FloatingLyricsToolbar(
+            offsetEnabled = !uiState.lyricsSuppressed,
+            offsetMs = uiState.lyricsOffsetMs,
+            onOffsetChange = { viewModel.updateOffset(it) },
+            fontScalePercent = (fontScale * 100).roundToInt(),
+            onFontScalePercentChange = { percent ->
+                scope.launch {
+                    preferencesManager.setFloat(PreferencesManager.Keys.LYRICS_FONT_SCALE, percent / 100f)
+                }
+            },
+            textAlignment = textAlignment,
+            onTextAlignmentChange = { alignment ->
+                scope.launch {
+                    preferencesManager.setString(PreferencesManager.Keys.LYRICS_TEXT_ALIGN, alignment.name)
+                }
+            },
+            onOpenLyricsSwitcher = {
+                viewModel.openPanel()
+                backStack.add(LyricsSourceRoute)
+            },
+            modifier =
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(
+                        end = toolbarEnd,
+                        bottom = toolbarBottom + toolbarBottomInset,
+                    ),
+        )
+    }
+}
