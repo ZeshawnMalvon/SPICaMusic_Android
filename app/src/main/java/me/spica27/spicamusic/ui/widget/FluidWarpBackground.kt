@@ -339,7 +339,6 @@ private class FluidWarpRenderer : OpenGlBackgroundRenderer {
     private var uOutTime = 0
     private var uOutScale = 0
     private var uOutResolution = 0
-    private var uOutDark = 0
 
     private var sourceTexture = 0
     private var blurFbo1 = Fbo()
@@ -412,7 +411,6 @@ private class FluidWarpRenderer : OpenGlBackgroundRenderer {
         uOutTime = GLES20.glGetUniformLocation(outputProgram, "uTime")
         uOutScale = GLES20.glGetUniformLocation(outputProgram, "uScale")
         uOutResolution = GLES20.glGetUniformLocation(outputProgram, "uResolution")
-        uOutDark = GLES20.glGetUniformLocation(outputProgram, "uDark")
 
         sourceTexture = createTexture()
 
@@ -547,7 +545,6 @@ private class FluidWarpRenderer : OpenGlBackgroundRenderer {
         GLES20.glUniform1f(uOutTime, accumulatedTime)
         GLES20.glUniform1f(uOutScale, OUTPUT_SCALE)
         GLES20.glUniform2f(uOutResolution, surfaceWidth.toFloat(), surfaceHeight.toFloat())
-        GLES20.glUniform1f(uOutDark, if (isDarkMode) 1f else 0f)
         drawQuad(texCoordBuffer)
     }
 
@@ -1000,7 +997,6 @@ private class FluidWarpRenderer : OpenGlBackgroundRenderer {
             uniform float uTime;
             uniform float uScale;
             uniform vec2 uResolution;
-            uniform float uDark;
             varying vec2 vTexCoord;
 
             float hash(vec3 p) {
@@ -1021,11 +1017,6 @@ private class FluidWarpRenderer : OpenGlBackgroundRenderer {
 
                 float gray = dot(color.rgb, vec3(0.299, 0.587, 0.114));
                 color.rgb = mix(vec3(gray), color.rgb, uSaturation);
-
-                // 明暗模式适配：暗色压暗保证前景可读，亮色向白提亮成柔和水彩
-                vec3 lightened = mix(color.rgb, vec3(1.0), 0.42);
-                vec3 darkened = color.rgb * 0.6;
-                color.rgb = mix(lightened, darkened, uDark);
 
                 vec2 pixelPos = floor(vTexCoord * uResolution);
                 float noise = hash(vec3(pixelPos, floor(uTime * 60.0)));
