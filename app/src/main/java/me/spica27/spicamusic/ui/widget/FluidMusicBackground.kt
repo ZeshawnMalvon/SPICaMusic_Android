@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -174,16 +173,12 @@ fun FluidMusicBackground(
                             +BlurTransformationPlugin(radius = COVER_BLUR_RADIUS)
                         },
                 )
-                // 这层只为夜间压暗封面、让歌词/按钮看得清。日间 surface 接近白，
-                // 50% 叠上去就是一层白蒙蒙的遮罩，所以日间不叠。
-                if (isDarkMode ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .matchParentSize()
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)),
-                    )
-                }
+                Box(
+                    modifier =
+                        Modifier
+                            .matchParentSize()
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)),
+                )
             }
         }
     }
