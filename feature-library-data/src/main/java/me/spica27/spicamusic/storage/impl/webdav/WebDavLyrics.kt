@@ -16,12 +16,15 @@ import kotlin.math.abs
  * 不需要扫描期建映射：歌词地址可以由歌曲地址推导（换扩展名）。命中后落盘
  * `filesDir/webdav_lyrics/<sha1>.lrc`，0 字节文件表示「这首歌确认没有 lrc」。
  *
- * 查找分两级，因为**只靠「同名换扩展名」不够用**：
- *  1. 先按 `歌名.lrc / .LRC / .txt` 直接 GET —— 绝大多数曲库是这个摆法，一次 RTT；
- *  2. 全 404 再 PROPFIND 列一遍同目录（含 `lyrics/` 子目录），按文件名归一化匹配。
+ * 查找分三级，因为**只靠「同名换扩展名」不够用**：
+ *  1. 先按 `歌名.lrc` 直接 GET —— 绝大多数曲库是这个摆法，一次 RTT；
+ *  2. 再 PROPFIND 列一遍同目录（含 `lyrics/` 子目录），按文件名归一化匹配。
  *     实际曲库里歌词与音频的命名常常不逐字一致：`01. 歌名` 对 `歌名`、
  *     `歌名 (Live).lrc` 对 `歌名.flac`、`歌名 - 歌手.lrc` 等等，
- *     只做第 1 步会让这类曲库整库「没有歌词」。
+ *     只做第 1 步会让这类曲库整库「没有歌词」；
+ *  3. 最后读音频文件自己的标签（[WebDavTags]）—— 不少曲库把歌词内嵌在
+ *     LYRICS / USLT 里，根本没有单独的 .lrc 文件。这一步要把文件头下下来，
+ *     所以排在最后。
  *
  * 与封面同一套取舍：远端曲库大多按专辑目录组织；内嵌 USLT 需要整段标签解析，
  * 播放路径上成本过高，不做。
@@ -29,6 +32,15 @@ import kotlin.math.abs
 object WebDavLyrics {
     private const val DIR = "webdav_lyrics"
     private const val MAX_LYRIC_BYTES = 1L * 1024L * 1024L
+
+    /**
+     * 缓存版本。
+     *
+     * v1 只有「同目录 .lrc」，那时写入的空标记（0 字节 = 这首歌没歌词）是在
+     * **还不读内嵌标签**的年代下的结论，直接沿用会让内嵌歌词永远读不到。
+     * 换文件名让旧标记自然失效，代价只是目录里多几个死文件（清缓存会带走）。
+     */
+    private const val CACHE_VERSION = 2
 
     /** 直接推导时依次尝试的后缀。Linux 上的 WebDAV 区分大小写，`.LRC` 并不少见。 */
     private val DIRECT_SUFFIXES = listOf("lrc", "LRC", "txt")
@@ -49,6 +61,10 @@ object WebDavLyrics {
 
     private fun cacheDir(c: Context) = File(c.applicationContext.filesDir, DIR)
 
+    /** 一首歌的歌词缓存文件（见 [CACHE_VERSION] 的说明）。 */
+    private fun cacheFile(dir: File, songUrl: String): File =
+        File(dir, "${RemoteCover.sha1(songUrl)}.v$CACHE_VERSION.lrc")
+
     /** 歌曲 URL → 同目录同名的 .lrc 地址（保留给诊断显示）。 */
     fun lyricUrlFor(songUrl: String): String = "${baseOf(songUrl)}.lrc"
 
@@ -59,7 +75,7 @@ object WebDavLyrics {
     suspend fun load(c: Context, songUrl: String): String? = withContext(Dispatchers.IO) {
         val cfg = WebDavStore.active(c) ?: return@withContext null
         val dir = cacheDir(c)
-        val f = File(dir, "${RemoteCover.sha1(songUrl)}.lrc")
+        val f = cacheFile(dir, songUrl)
         // 命中缓存
         if (f.isFile) {
             if (f.length() == 0L) return@withContext null
@@ -69,15 +85,14 @@ object WebDavLyrics {
         }
         if (songUrl in knownMissing) return@withContext null
 
-        // 1) 同目录同名换扩展名
+        // 1) 同目录同名 .lrc —— 最常见，一次请求就能命中
         val base = baseOf(songUrl)
-        for (suffix in DIRECT_SUFFIXES) {
-            val text = fetchText(cfg, "$base.$suffix") ?: continue
-            save(dir, f, text)
-            return@withContext text
+        fetchText(cfg, "$base.lrc")?.let {
+            save(dir, f, it)
+            return@withContext it
         }
 
-        // 2) 列目录按文件名找
+        // 2) 列目录按文件名找（覆盖 .LRC/.txt、lyrics/ 子目录、序号与括号写法）
         val lookup = findByListing(cfg, songUrl)
         if (lookup.url != null) {
             val text = fetchText(cfg, lookup.url)
@@ -86,12 +101,31 @@ object WebDavLyrics {
                 return@withContext text
             }
         }
-        if (lookup.listed) {
-            knownMissing += songUrl
-            Timber.tag("WebDav").d("歌词未取到（目录已列，无匹配）：%s", fileNameOf(songUrl))
-        } else {
-            Timber.tag("WebDav").d("歌词未取到（网络/权限失败）：%s", fileNameOf(songUrl))
+        if (!lookup.listed) {
+            // 服务器不让列目录时才盲试其余后缀；能列目录的话上面已经看全了
+            for (suffix in DIRECT_SUFFIXES.drop(1)) {
+                fetchText(cfg, "$base.$suffix")?.let {
+                    save(dir, f, it)
+                    return@withContext it
+                }
+            }
         }
+
+        // 3) 内嵌标签：歌词直接写在音频文件里。放在最后是因为要把文件头
+        //    （128KB ~ 2MB）真下载一遍，比上面几条贵一个数量级。
+        WebDavTags.readLyrics(c, cfg, songUrl)?.takeIf { it.isNotBlank() }?.let {
+            save(dir, f, it)
+            return@withContext it
+        }
+
+        // 只有「列目录成功、也没有内嵌歌词」才算确认这首歌没歌词；
+        // 网络/权限失败不记，否则一次断网会让这一会话整库读不到歌词。
+        if (lookup.listed) knownMissing += songUrl
+        Timber.tag("WebDav").d(
+            "歌词未取到（%s）：%s",
+            if (lookup.listed) "无 .lrc 且无内嵌" else "网络/权限失败",
+            fileNameOf(songUrl),
+        )
         null
     }
 
@@ -102,7 +136,7 @@ object WebDavLyrics {
     suspend fun diagnose(c: Context, songUrl: String): String = withContext(Dispatchers.IO) {
         val cfg = WebDavStore.active(c) ?: return@withContext "请先启用 WebDAV 并填写服务器地址"
         val dir = cacheDir(c)
-        val f = File(dir, "${RemoteCover.sha1(songUrl)}.lrc")
+        val f = cacheFile(dir, songUrl)
         val url = lyricUrlFor(songUrl)
         buildString {
             append("歌曲：").append(pretty(songUrl)).append('\n')
@@ -142,6 +176,13 @@ object WebDavLyrics {
                         else -> pretty(lookup.url) + "（按文件名匹配命中）"
                     },
                 ).append('\n')
+                val embedded = WebDavTags.readLyrics(c, cfg, songUrl)
+                append("内嵌标签：").append(
+                    when {
+                        embedded == null -> "读不到 —— 文件头 128KB 里没有歌词标签，或标签在文件尾部（部分 M4A）"
+                        else -> "OK ${embedded.length} 字符，首行：${embedded.lineSequence().firstOrNull()?.take(40)}"
+                    },
+                )
             }
             if (bytes != null) {
                 val text = decodeText(bytes)
