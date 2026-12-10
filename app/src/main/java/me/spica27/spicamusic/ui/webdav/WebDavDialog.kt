@@ -257,6 +257,22 @@ class WebDavViewModel(
         }
     }
 
+    /** 歌词诊断：对第一首远端歌跑完整歌词链路，结论给人话。 */
+    fun diagnoseLyrics() {
+        if (_busy.value) return
+        _busy.value = true
+        _testResult.value = null
+        viewModelScope.launch {
+            try {
+                _testResult.value = library.diagnoseLyrics()
+            } catch (e: Throwable) {
+                _testResult.value = e.message ?: e.toString()
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
     /** 清空缓存。阻塞 IO，放后台。 */
     fun clearCache() {
         viewModelScope.launch {
@@ -468,6 +484,9 @@ fun WebDavDialogContent(
                 }
                 OutlinedButton(onClick = viewModel::diagnoseCover, enabled = config.hasServer && !busy) {
                     Text(stringResource(R.string.webdav_cover_diag))
+                }
+                OutlinedButton(onClick = viewModel::diagnoseLyrics, enabled = config.hasServer && !busy) {
+                    Text(stringResource(R.string.webdav_lyric_diag))
                 }
             }
 

@@ -944,6 +944,7 @@
   <string name="webdav_test">連線測試</string>
   <string name="webdav_footnote">掃描到的歌曲會出現在音樂庫裡。播放憑證只會發給你設定的這台伺服器。</string>
   <string name="webdav_cover_diag">封面診斷</string>
+  <string name="webdav_lyric_diag">歌詞診斷</string>
   <string name="webdav_disable_hint">關閉會從曲庫移除已同步的歌曲</string>
   <string name="webdav_disable_title">關閉 WebDAV？</string>
   <string name="webdav_disable_message">已同步到曲庫的歌曲會被移除，連同封面與音訊快取一起清掉。重新啟用後需要再掃描一次。</string>

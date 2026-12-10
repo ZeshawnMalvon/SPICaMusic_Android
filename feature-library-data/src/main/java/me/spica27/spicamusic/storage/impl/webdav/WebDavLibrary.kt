@@ -377,6 +377,20 @@ class WebDavLibrary(
         }
     }
 
+    /**
+     * 歌词诊断：抽曲库第一首 WebDAV 歌，跑完整歌词链路（同目录 .lrc 推导 →
+     * 缓存 → 认证下载 → 解码）并给人话结论。报「读不到歌词」时用来区分
+     * 服务器没放、URL 推导错、认证被拒还是编码解不出。
+     */
+    suspend fun diagnoseLyrics(): String = withContext(Dispatchers.IO) {
+        val song =
+            songDao
+                .getRemoteSongs()
+                .firstOrNull { RemoteSources.isWebDavRow(it.mediaStoreId, it.path) }
+                ?: return@withContext "曲库里还没有远端歌曲 —— 先扫描一次"
+        WebDavLyrics.diagnose(context, song.path)
+    }
+
     private fun mimeTypeOf(url: String): String {
         val ext = url.substringBeforeLast('?').substringAfterLast('.', "").lowercase()
         return when (ext) {

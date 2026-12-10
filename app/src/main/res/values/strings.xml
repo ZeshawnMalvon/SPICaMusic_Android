@@ -945,6 +945,7 @@
   <string name="webdav_test">Test connection</string>
   <string name="webdav_footnote">Scanned songs appear in the music library. Playback credentials are only sent to the configured server.</string>
   <string name="webdav_cover_diag">Cover diagnosis</string>
+  <string name="webdav_lyric_diag">Lyric diagnosis</string>
   <string name="webdav_disable_hint">Turning this off removes synced songs from the library</string>
   <string name="webdav_disable_title">Turn off WebDAV?</string>
   <string name="webdav_disable_message">Songs synced from this server will be removed from the library, along with their covers and cached audio. You need to scan again after re-enabling.</string>

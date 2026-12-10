@@ -71,6 +71,48 @@ object WebDavLyrics {
         text
     }
 
+    /**
+     * 歌词诊断：把 URL 推导 / 缓存 / HTTP / 解码每一环都跑一遍，给人话结论。
+     * 由 [WebDavLibrary.diagnoseLyrics] 取曲库第一首 WebDAV 歌传入地址。
+     */
+    suspend fun diagnose(c: Context, songUrl: String): String = withContext(Dispatchers.IO) {
+        val cfg = WebDavStore.active(c) ?: return@withContext "请先启用 WebDAV 并填写服务器地址"
+        val dir = cacheDir(c)
+        val f = File(dir, "${RemoteCover.sha1(songUrl)}.lrc")
+        val url = lyricUrlFor(songUrl)
+        fun pretty(s: String): String =
+            runCatching { java.net.URLDecoder.decode(s.substringAfterLast('/'), "UTF-8") }.getOrDefault(s)
+        buildString {
+            append("歌曲：").append(pretty(songUrl)).append('\n')
+            append("推导歌词地址：").append(pretty(url)).append('\n')
+            append("缓存：").append(
+                when {
+                    !f.isFile -> "无"
+                    f.length() == 0L -> "空标记（曾判定无歌词）"
+                    else -> "${f.length()} 字节"
+                },
+            ).append('\n')
+            val bytes = WebDavHttp.getBytes(cfg, url, maxBytes = MAX_LYRIC_BYTES)
+            // 放在请求之后：上面的探测可能刚完成 Digest 挑战，这里才看得到协商结果
+            append("认证：").append(WebDavHttp.authMode(cfg)).append('\n')
+            append("下载：").append(
+                when (bytes) {
+                    null -> "失败（404 / 认证被拒 / 网络不通）"
+                    else -> "${bytes.size} 字节"
+                },
+            ).append('\n')
+            if (bytes != null) {
+                val text = decodeText(bytes)
+                append("解码：").append(
+                    when {
+                        text.isNullOrBlank() -> "空文本 / 解不出（可能二进制）"
+                        else -> "OK ${text.length} 字符，首行：${text.lineSequence().firstOrNull()?.take(40)}"
+                    },
+                )
+            }
+        }
+    }
+
     /** 「清空音频缓存」时一并清掉歌词缓存。 */
     fun clear(c: Context) {
         runCatching { cacheDir(c).deleteRecursively() }
