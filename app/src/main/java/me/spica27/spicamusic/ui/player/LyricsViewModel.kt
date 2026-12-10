@@ -130,6 +130,52 @@ class LyricsViewModel(
      */
     private fun Long.canPersistLyrics(): Boolean = this != 0L
 
+    /**
+     * 读内嵌歌词并直接设为当前显示（切歌路径用）。
+     *
+     * [openPanel] 只是把内嵌歌词填进来源面板等用户手点，切歌时并没有这条路径，
+     * 所以在线源为空的远端歌会一直显示「暂无歌词」——即使诊断里内嵌歌词是 OK 的。
+     * @return 成功显示返回 true
+     */
+    private suspend fun tryEmbeddedLyrics(
+        id: Long,
+        version: Long,
+        title: String?,
+    ): Boolean {
+        val embedded = withContext(ioDispatcher) { lyricsUseCases.getEmbeddedLyrics(id) }
+        if (!isCurrent(id, version) || embedded.isNullOrBlank()) return false
+        val parsed = parseOffMain(embedded)
+        if (!isCurrent(id, version) || parsed.items.isEmpty()) return false
+        writeMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            if (!isCurrent(id, version)) return false
+            if (id.canPersistLyrics()) {
+                withContext(ioDispatcher) {
+                    lyricsUseCases.saveLyricsSource(
+                        mediaStoreId = id,
+                        lyrics = embedded,
+                        sourceName = title ?: "内嵌歌词",
+                        delayMs = 0L,
+                        sourceType = LyricSourceType.EMBEDDED.name,
+                        isManual = false,
+                    )
+                }
+            }
+            if (!isCurrent(id, version)) return false
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    displayed = parsed,
+                    displayedRawText = embedded,
+                    currentSourceType = LyricSourceType.EMBEDDED,
+                    embeddedSource = LyricSource.Embedded(rawLyrics = embedded),
+                    errorMessage = null,
+                )
+            }
+        }
+        return true
+    }
+
     private suspend fun loadLyrics(
         mediaId: String?,
         title: String?,
@@ -195,6 +241,9 @@ class LyricsViewModel(
                 _uiState.update { it.copy(isLoading = false, errorMessage = "歌曲信息缺失") }
                 return
             }
+            // 远端曲目的内嵌歌词就是权威来源（同目录 .lrc 或音频标签）：
+            // 在线源搜不到时也要能显示，否则诊断里明明有几千字符，播放页还是「暂无歌词」。
+            if (id < 0 && tryEmbeddedLyrics(id, version, title)) return
             // 切歌只等内置源：插件要跑 JS + 网络，不该拖慢换曲
             val results =
                 withContext(ioDispatcher) {
@@ -202,6 +251,8 @@ class LyricsViewModel(
                 }
             if (!isCurrent(id, version)) return
             if (results.isEmpty()) {
+                // 本地曲目也兜底：在线没有、但文件标签里有歌词时直接显示
+                if (tryEmbeddedLyrics(id, version, title)) return
                 _uiState.update { it.copy(isLoading = false, errorMessage = "暂无歌词") }
                 return
             }
