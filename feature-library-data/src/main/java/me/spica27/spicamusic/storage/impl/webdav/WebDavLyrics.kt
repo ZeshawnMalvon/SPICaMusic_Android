@@ -38,9 +38,12 @@ object WebDavLyrics {
      *
      * v1 只有「同目录 .lrc」，那时写入的空标记（0 字节 = 这首歌没歌词）是在
      * **还不读内嵌标签**的年代下的结论，直接沿用会让内嵌歌词永远读不到。
-     * 换文件名让旧标记自然失效，代价只是目录里多几个死文件（清缓存会带走）。
+     * v2 靠 TagLib 读内嵌标签，但它对截断文件直接放弃，于是 v2 缓存里存的
+     * 是「只有三行」的残缺歌词（文本扫描兜底的产物）——同样不能用。
+     * 每次换解析策略就升一版，让旧结论自然失效，代价只是目录里多几个死
+     * 文件（清缓存会带走）。
      */
-    private const val CACHE_VERSION = 2
+    private const val CACHE_VERSION = 3
 
     /** 直接推导时依次尝试的后缀。Linux 上的 WebDAV 区分大小写，`.LRC` 并不少见。 */
     private val DIRECT_SUFFIXES = listOf("lrc", "LRC", "txt")
@@ -111,9 +114,9 @@ object WebDavLyrics {
             }
         }
 
-        // 3) 内嵌标签：歌词直接写在音频文件里。放在最后是因为要把文件头
-        //    （128KB ~ 2MB）真下载一遍，比上面几条贵一个数量级。
-        WebDavTags.readLyrics(c, cfg, songUrl)?.takeIf { it.isNotBlank() }?.let {
+        // 3) 内嵌标签：歌词直接写在音频文件里。放在最后是因为要按容器结构
+        //    往下 Range（256KB 起，必要时跳到块边界或读文件尾），比上面几条贵。
+        WebDavTags.readLyrics(cfg, songUrl)?.takeIf { it.isNotBlank() }?.let {
             save(dir, f, it)
             return@withContext it
         }
@@ -176,21 +179,24 @@ object WebDavLyrics {
                         else -> pretty(lookup.url) + "（按文件名匹配命中）"
                     },
                 ).append('\n')
-                val probe = WebDavTags.probe(c, cfg, songUrl)
+                val probe = WebDavTags.probe(cfg, songUrl)
                 append("内嵌标签：").append(
                     when {
                         probe.lyrics != null ->
                             "OK ${probe.lyrics.length} 字符" +
-                                (if (probe.viaRawScan) "（TagLib 没认出来，靠文本扫描捞到）" else "") +
+                                when (probe.source) {
+                                    "scan" -> "（结构解析失败，靠文本扫描捞到，可能不全）"
+                                    else -> "（来源 ${probe.source}）"
+                                } +
                                 "，首行：${probe.lyrics.lineSequence().firstOrNull()?.take(40)}"
-                        else -> "读不到"
+                        else -> "读不到 —— 标签里没有歌词键，或容器结构不支持"
                     },
                 ).append('\n')
                 append("容器：").append(probe.container)
                     .append(" · 取了 ").append(probe.fetched / 1024).append("KB").append('\n')
                 append("标签键：").append(
                     when {
-                        probe.tagKeys.isEmpty() -> "（TagLib 没解析出任何标签）"
+                        probe.tagKeys.isEmpty() -> "（没解析出任何标签键）"
                         probe.tagKeys.size <= 15 -> probe.tagKeys.joinToString(", ")
                         else -> probe.tagKeys.take(15).joinToString(", ") + " …共 ${probe.tagKeys.size} 个"
                     },
