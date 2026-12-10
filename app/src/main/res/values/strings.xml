@@ -278,6 +278,9 @@
   <string name="lyrics_source_online">Online</string>
   <string name="lyrics_source_online_count">Online (%d)</string>
   <string name="lyrics_source_none_embedded">No embedded lyrics in this song</string>
+  <string name="lyrics_source_attached">Attached lyrics</string>
+  <string name="lyrics_source_attached_subtitle">From the .lrc beside the audio file</string>
+  <string name="lyrics_source_none_attached">No .lrc file found for this song — check the folder on your server, or pick an online result below</string>
   <string name="lyrics_source_online_empty">No online lyrics found</string>
   <string name="lyrics_source_current">In use</string>
   <string name="lyrics_no_match">No matching lyrics</string>

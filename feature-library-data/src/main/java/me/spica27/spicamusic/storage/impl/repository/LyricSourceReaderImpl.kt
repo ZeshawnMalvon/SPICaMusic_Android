@@ -43,8 +43,15 @@ class LyricSourceReaderImpl(
         withContext(Dispatchers.IO) {
             try {
                 val song = songDao.getSongByMediaStoreId(mediaStoreId) ?: return@withContext null
+                // 归属按 mediaStoreId 的命名空间判，**不看地址**：用户改过服务器地址、
+                // 从内网直连切到 FN Connect 中继之后，历史行里的地址和当前配置对不上，
+                // isFeiniu(地址) 会返回 false，于是飞牛歌被当成 WebDAV 去猜 .lrc，
+                // 而 WebDavStore.active() 为空时直接返回 null —— 表现就是「没有歌词」。
                 // 飞牛音乐有歌词接口（直接给 LRC 原文），WebDAV 只能猜同目录的 .lrc
-                if (me.spica27.spicamusic.storage.impl.remote.RemoteSources.isFeiniu(context, song.path)) {
+                if (me.spica27.spicamusic.storage.impl.remote.RemoteSources
+                        .originOf(mediaStoreId, song.path) ==
+                    me.spica27.spicamusic.storage.impl.remote.RemoteSources.SongOrigin.FEINIU
+                ) {
                     me.spica27.spicamusic.storage.impl.feiniu.FeiniuLyrics.load(context, song.path)
                 } else {
                     me.spica27.spicamusic.storage.impl.webdav.WebDavLyrics.load(context, song.path)

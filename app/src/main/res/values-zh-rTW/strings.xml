@@ -278,6 +278,9 @@
   <string name="lyrics_source_online">線上</string>
   <string name="lyrics_source_online_count">線上 (%d)</string>
   <string name="lyrics_source_none_embedded">此歌曲沒有內嵌歌詞</string>
+  <string name="lyrics_source_attached">外掛歌詞</string>
+  <string name="lyrics_source_attached_subtitle">來自音訊同目錄的 .lrc 檔案</string>
+  <string name="lyrics_source_none_attached">找不到這首歌的 .lrc 檔案 —— 檢查伺服器上的存放位置，或在下方選線上歌詞</string>
   <string name="lyrics_source_online_empty">找不到線上歌詞</string>
   <string name="lyrics_source_current">使用中</string>
   <string name="lyrics_no_match">無匹配歌詞</string>

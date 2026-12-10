@@ -81,6 +81,8 @@ fun LyricsSourceDialogContent() {
 
     LyricsSourceDialogContentInternal(
         embedded = uiState.embeddedSource,
+        // 远端歌的「内嵌」其实是同目录外挂 .lrc，别拿「没有内嵌歌词」去误导用户
+        remote = uiState.currentMediaStoreId < 0L,
         local = uiState.localSource,
         online = onlineSources,
         onlineLoading = uiState.onlineLoading,
@@ -105,6 +107,7 @@ fun LyricsSourceDialogContent() {
 @Composable
 private fun LyricsSourceDialogContentInternal(
     embedded: LyricSource.Embedded?,
+    remote: Boolean,
     local: LyricSource.LocalFile?,
     online: List<LyricSource.Online>,
     onlineLoading: Boolean,
@@ -167,14 +170,30 @@ private fun LyricsSourceDialogContentInternal(
                     androidx.compose.foundation.layout
                         .PaddingValues(bottom = 24.dp),
             ) {
-                // ── 内嵌区 ──
-                item { SectionHeader(stringResource(R.string.lyrics_source_embedded)) }
+                // ── 内嵌 / 外挂区 ──
+                item {
+                    SectionHeader(
+                        stringResource(
+                            if (remote) R.string.lyrics_source_attached else R.string.lyrics_source_embedded,
+                        ),
+                    )
+                }
                 if (embedded != null) {
                     item {
                         SourceRow(
                             icon = Icons.Rounded.MusicNote,
-                            title = stringResource(R.string.lyrics_source_embedded),
-                            subtitle = stringResource(R.string.lyrics_source_embedded_subtitle),
+                            title =
+                                stringResource(
+                                    if (remote) R.string.lyrics_source_attached else R.string.lyrics_source_embedded,
+                                ),
+                            subtitle =
+                                stringResource(
+                                    if (remote) {
+                                        R.string.lyrics_source_attached_subtitle
+                                    } else {
+                                        R.string.lyrics_source_embedded_subtitle
+                                    },
+                                ),
                             selected = !lyricsSuppressed && currentSourceType == LyricSourceType.EMBEDDED,
                             onClick = {
                                 onSelect(embedded)
@@ -182,7 +201,17 @@ private fun LyricsSourceDialogContentInternal(
                         )
                     }
                 } else {
-                    item { EmptyHint(stringResource(R.string.lyrics_source_none_embedded)) }
+                    item {
+                        EmptyHint(
+                            stringResource(
+                                if (remote) {
+                                    R.string.lyrics_source_none_attached
+                                } else {
+                                    R.string.lyrics_source_none_embedded
+                                },
+                            ),
+                        )
+                    }
                 }
 
                 // ── 本地文件区 ──

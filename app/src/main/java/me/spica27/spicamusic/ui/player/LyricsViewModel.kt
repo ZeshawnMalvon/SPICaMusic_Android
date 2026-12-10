@@ -255,12 +255,25 @@ class LyricsViewModel(
         panelJob =
             viewModelScope.launch {
                 try {
-                    // 远端曲目也要取：WebDAV 的「内嵌」等价物是同目录同名 .lrc（LyricSourceReaderImpl 内部按负 id 分流）
+                    // 远端曲目也要取：WebDAV 的「外挂」等价物是同目录 .lrc（LyricSourceReaderImpl 按负 id 分流）。
+                    // **与在线候选并发跑**：远端歌词要先试几个后缀、失败再列目录，串行会把面板
+                    // 卡在空白态好几秒（车机网络下更明显），而这两件事互相不依赖。
                     if (state.embeddedSource == null && id.canPersistLyrics()) {
-                        val embedded = withContext(ioDispatcher) { lyricsUseCases.getEmbeddedLyrics(id) }
-                        if (epoch != songGeneration) return@launch
-                        if (!embedded.isNullOrBlank()) {
-                            _uiState.update { it.copy(embeddedSource = LyricSource.Embedded(rawLyrics = embedded)) }
+                        launch {
+                            try {
+                                val embedded =
+                                    withContext(ioDispatcher) { lyricsUseCases.getEmbeddedLyrics(id) }
+                                if (epoch != songGeneration) return@launch
+                                if (!embedded.isNullOrBlank()) {
+                                    _uiState.update {
+                                        it.copy(embeddedSource = LyricSource.Embedded(rawLyrics = embedded))
+                                    }
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Timber.w(e, "外挂歌词读取失败")
+                            }
                         }
                     }
                     val panelTitle = state.currentTitle
