@@ -176,11 +176,23 @@ object WebDavLyrics {
                         else -> pretty(lookup.url) + "（按文件名匹配命中）"
                     },
                 ).append('\n')
-                val embedded = WebDavTags.readLyrics(c, cfg, songUrl)
+                val probe = WebDavTags.probe(c, cfg, songUrl)
                 append("内嵌标签：").append(
                     when {
-                        embedded == null -> "读不到 —— 文件头 128KB 里没有歌词标签，或标签在文件尾部（部分 M4A）"
-                        else -> "OK ${embedded.length} 字符，首行：${embedded.lineSequence().firstOrNull()?.take(40)}"
+                        probe.lyrics != null ->
+                            "OK ${probe.lyrics.length} 字符" +
+                                (if (probe.viaRawScan) "（TagLib 没认出来，靠文本扫描捞到）" else "") +
+                                "，首行：${probe.lyrics.lineSequence().firstOrNull()?.take(40)}"
+                        else -> "读不到"
+                    },
+                ).append('\n')
+                append("容器：").append(probe.container)
+                    .append(" · 取了 ").append(probe.fetched / 1024).append("KB").append('\n')
+                append("标签键：").append(
+                    when {
+                        probe.tagKeys.isEmpty() -> "（TagLib 没解析出任何标签）"
+                        probe.tagKeys.size <= 15 -> probe.tagKeys.joinToString(", ")
+                        else -> probe.tagKeys.take(15).joinToString(", ") + " …共 ${probe.tagKeys.size} 个"
                     },
                 )
             }

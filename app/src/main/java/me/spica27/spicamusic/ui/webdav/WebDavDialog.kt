@@ -68,6 +68,7 @@ import timber.log.Timber
 class WebDavViewModel(
     private val app: Application,
     private val library: WebDavLibrary,
+    private val player: me.spica27.spicamusic.player.api.IMusicPlayer,
 ) : ViewModel() {
     private val _config = MutableStateFlow(WebDavStore.load(app))
     val config: StateFlow<WebDavStore.Config> = _config
@@ -257,14 +258,18 @@ class WebDavViewModel(
         }
     }
 
-    /** 歌词诊断：对第一首远端歌跑完整歌词链路，结论给人话。 */
+    /** 歌词诊断：优先诊断正在播放的那首（用户报的问题就是手上这首），没有才退回曲库第一首。 */
     fun diagnoseLyrics() {
         if (_busy.value) return
         _busy.value = true
         _testResult.value = null
+        val currentId =
+            player.currentMediaItem.value
+                ?.mediaId
+                ?.toLongOrNull()
         viewModelScope.launch {
             try {
-                _testResult.value = library.diagnoseLyrics()
+                _testResult.value = library.diagnoseLyrics(currentId)
             } catch (e: Throwable) {
                 _testResult.value = e.message ?: e.toString()
             } finally {

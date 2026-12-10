@@ -334,6 +334,7 @@ object AppModule {
                 me.spica27.spicamusic.ui.webdav.WebDavViewModel(
                     app = androidApplication(),
                     library = get(),
+                    player = get(),
                 )
             }
 
