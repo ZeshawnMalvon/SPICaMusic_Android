@@ -72,6 +72,10 @@ open class FlightRectState {
         rect: Rect,
         progress: Float,
     ) {
+        // 页面原点尚未就绪时（播放页第一次 measure，子回调早于父回调），报上来的
+        // 是无效坐标。丢弃这一次，等下一帧页面平移触发重新报点；若以 Zero 落点
+        // 作为首次值接受并冻结，第一次进入的一镜到底会飞错位置。
+        if (rect.left.isNaN() || rect.top.isNaN()) return
         // 首次落点必须接受：预热页可能在进度已经进入飞行区间时才开始测量。
         if (toRect == null || !currentProgressInFlight(progress)) {
             if (toRect != rect) toRect = rect

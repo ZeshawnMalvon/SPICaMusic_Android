@@ -481,7 +481,12 @@ fun ExpandedPlayerScreen(
             {
                 val coords = pageCoords.value
                 if (coords == null) {
-                    Offset.Zero
+                    // 播放页第一次 measure 时，子元素的 onGloballyPositioned 先于页面根回调，
+                    // 此刻还没有页面原点。返回无效坐标让报点跳过，不能用 Zero 兜底：
+                    // 那会把「页面内坐标」写成屏幕坐标（多出整页 top 位移），且作为首次
+                    // 落点被接受、飞行期间冻结，于是第一次进入的一镜到底整个飞错位置。
+                    // 下一帧页面随 progress 平移，子元素会重新报点，那时原点已就绪。
+                    Offset(Float.NaN, Float.NaN)
                 } else {
                     val scroll = phonePagerState.currentPage + phonePagerState.currentPageOffsetFraction
                     coords.positionInRoot() + Offset(-scroll * coords.size.width, 0f)
