@@ -1,6 +1,5 @@
 package me.spica27.spicamusic.ui.home
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -141,14 +140,13 @@ fun HomeScreen() {
                 fromCorner = 16.dp,
                 endIsCircle = true,
             ) { m ->
-                Box(
-                    modifier = m.background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
+                // 背景已去掉（两端播放键都是无底色图标），飞行层也只画图标。
+                // 圆角/裁剪仍由 SharedFlightLayer 插值，几何交接不受影响。
+                Box(modifier = m, contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.fillMaxSize(0.55f),
                     )
                 }
