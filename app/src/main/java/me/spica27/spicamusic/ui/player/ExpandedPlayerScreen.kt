@@ -1057,8 +1057,8 @@ private fun PlayerPage(
             onValueChangeFinished = onValueChangeFinished,
             progressProvider = progressProvider,
         )
-        // 进度条上移一档：拉开与播放控制的间距（封面区的 weight 会自动吸收压缩）
-        Spacer(modifier = Modifier.height(Spacing.Large + 16.dp))
+        // 进度条上移：拉开与播放控制的间距（封面区的 weight 会自动吸收压缩）
+        Spacer(modifier = Modifier.height(Spacing.Large + 50.dp))
         // 主播放控制：上一曲、播放/暂停、下一曲单独成行
         TransportControls(
             modifier =
@@ -1325,8 +1325,8 @@ private fun CarPlayerPage(
                 tightTimeLabels = true,
             )
 
-            // 进度条上移一档：拉开与播放控制的间距（上方封面区的 weight 自动吸收）
-            Spacer(modifier = Modifier.height(gap + 16.dp))
+            // 进度条上移：拉开与播放控制的间距（上方封面区的 weight 自动吸收）
+            Spacer(modifier = Modifier.height(gap + 50.dp))
 
             TransportControls(
                 modifier = Modifier.fillMaxWidth(),
