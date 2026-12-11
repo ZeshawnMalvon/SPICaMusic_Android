@@ -49,6 +49,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -187,6 +188,11 @@ import androidx.compose.ui.util.lerp as floatLerp
 private const val PAGE_COUNT = 2
 const val DEFAULT_PAGE = 0
 const val QUEUE_PAGE = 1
+
+// 窄屏左右分页：歌词在左（右滑手指进入），封面控制在右（进入播放页的落点）。
+private const val PHONE_LYRICS_PAGE = 0
+private const val PHONE_PLAYER_PAGE = 1
+private const val PHONE_PAGE_COUNT = 2
 private const val PLAYER_SURFACE_ENTER_DURATION_MILLIS = 240
 private const val PLAYER_SURFACE_EXIT_DURATION_MILLIS = 160
 private const val HERO_REVEAL_THRESHOLD = 0.08f
@@ -303,6 +309,10 @@ fun ExpandedPlayerScreen(
     // 播放页只有一套：宽屏（车机 / 平板）左右分栏、歌词常驻右栏；窄屏改成上下分区。
     // 判定用设计稿 dp（AutoSize 已换算：手机约 375，车机 720）。
     val splitLayout = LocalWindowLayout.current.width >= TwoPaneHomeMinWidth
+    // 窄屏专用左右分页：第 0 页歌词、第 1 页封面 + 控制，默认落在控制页。
+    // 手指右滑 → 去左边的歌词页；左滑回来。车机走原来的分栏，不用这个状态。
+    val phonePagerState =
+        rememberPagerState(initialPage = PHONE_PLAYER_PAGE, pageCount = { PHONE_PAGE_COUNT })
     // 队列在「左栏」滑出（宽屏右栏歌词照旧可见），这里只是它的开合状态。
     var carQueueOpen by remember { mutableStateOf(initialPage == QUEUE_PAGE) }
     LaunchedEffect(initialPage) {
@@ -487,19 +497,13 @@ fun ExpandedPlayerScreen(
     BackHandler(isFullyExpanded && animationsEnabled) {
         when {
             carQueueOpen -> carQueueOpen = false
-            playerSurface == PlayerSurface.Lyrics -> playerSurface = PlayerSurface.Player
-            pagerState.currentPage != DEFAULT_PAGE -> {
+            // 手机在歌词页时，返回键先回到封面控制页，不直接收起播放器。
+            !splitLayout && phonePagerState.currentPage == PHONE_LYRICS_PAGE -> {
                 coroutineScope.launch {
-                    pagerState.animateScrollToPage(
-                        DEFAULT_PAGE,
-                        animationSpec = tween(durationMillis = 300, easing = EaseOutCubic),
-                    )
+                    phonePagerState.animateScrollToPage(PHONE_PLAYER_PAGE)
                 }
             }
-            else -> {
-                playerSurface = PlayerSurface.Player
-                onCollapse.invoke()
-            }
+            else -> onCollapse.invoke()
         }
     }
 
@@ -699,12 +703,12 @@ fun ExpandedPlayerScreen(
                 }
             }
         }
-        val lyricsPane: @Composable (Modifier) -> Unit = { paneModifier ->
+        val lyricsPane: @Composable (Modifier, LyricsDisplayMode) -> Unit = { paneModifier, mode ->
             // 歌词不加底色，直接透出动态背景。
             Box(modifier = paneModifier) {
                 LyricsPanel(
                     modifier = Modifier.fillMaxSize(),
-                    displayMode = LyricsDisplayMode.Car,
+                    displayMode = mode,
                 )
             }
         }
@@ -717,19 +721,28 @@ fun ExpandedPlayerScreen(
                         .navigationBarsPadding(),
             ) {
                 playerPane(Modifier.weight(0.44f).fillMaxHeight())
-                lyricsPane(Modifier.weight(0.56f).fillMaxHeight())
+                lyricsPane(Modifier.weight(0.56f).fillMaxHeight(), LyricsDisplayMode.Car)
             }
         } else {
-            Column(
+            // 手机：封面控制与歌词彻底分成左右两页。手指右滑进入左侧歌词页，
+            // 左滑回到控制页；车机依旧是上面那套左右分栏，不受影响。
+            HorizontalPager(
+                state = phonePagerState,
                 modifier =
                     Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
                         .navigationBarsPadding(),
-            ) {
-                // 窄屏：上半封面与控制、下半歌词；上半略高，保证封面与控件有足够触摸区。
-                playerPane(Modifier.weight(1.25f).fillMaxWidth())
-                lyricsPane(Modifier.weight(1f).fillMaxWidth())
+            ) { page ->
+                when (page) {
+                    PHONE_LYRICS_PAGE ->
+                        Column(Modifier.fillMaxSize()) {
+                            // 歌词页顶部也放一个抓手：下拉收起控制台仍在。
+                            dragHandle()
+                            lyricsPane(Modifier.weight(1f).fillMaxWidth(), LyricsDisplayMode.Fullscreen)
+                        }
+                    else -> playerPane(Modifier.fillMaxSize())
+                }
             }
         }
     }
