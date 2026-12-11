@@ -800,11 +800,22 @@ class SpicaPlayer(
         Timber.e("onMediaItemTransition $mediaItem $reason")
         val previousItemId = _currentMediaItem.value?.mediaId
         _currentMediaItem.value = mediaItem
-        // 换歌就清空上一首的规格：新的源格式等 onTracksChanged 上报、输出格式等 sink
-        // 重新 configure。单曲循环（mediaId 不变）不清 —— 那种情况 tracks 与 sink 未必
-        // 重新上报，清掉就一直是空白。
+        // 换歌只清音源段：新的源格式等 onTracksChanged 上报（每次切歌必到）。
+        // 输出段不能清 —— 它来自 SpicaDspAudioSink.configure()，而 ExoPlayer 只在
+        // 输出 PCM 格式变化时重新 configure；车机 DSP 输出格式基本恒定，切歌时
+        // configure 不再来，清掉后「输出 PCM 规格」这行就永远补不回（经常不显示）。
+        // 输出规格是 sink 的全局状态，切歌本就不变，保留上一首的值即可；真变了
+        // configure 会用新值覆盖。单曲循环（mediaId 不变）同样保留。
         if (previousItemId != mediaItem?.mediaId) {
-            _audioFormat.value = AudioFormatInfo()
+            _audioFormat.update { current ->
+                AudioFormatInfo(
+                    outputSampleRate = current.outputSampleRate,
+                    outputChannels = current.outputChannels,
+                    outputBitDepth = current.outputBitDepth,
+                    outputFloat = current.outputFloat,
+                    dspActive = current.dspActive,
+                )
+            }
         }
         applyTrackLufs(mediaItem)
         _currentMediaItemIndex.value = browserInstance?.currentMediaItemIndex ?: -1
