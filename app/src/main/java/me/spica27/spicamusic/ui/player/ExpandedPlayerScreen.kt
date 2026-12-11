@@ -842,7 +842,7 @@ private fun PlayerPage(
             modifier
                 .navigationBarsPadding()
                 .padding(horizontal = Spacing.ExtraLarge)
-                .padding(top = Spacing.Medium, bottom = Spacing.Large),
+                .padding(top = Spacing.Medium, bottom = Spacing.Large + 50.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // 封面使用剩余空间，下方信息和控件保持底部对齐。
@@ -1208,7 +1208,7 @@ private fun CarPlayerPage(
 
         Column(
             // 底部留呼吸空隙，控件整体上移不贴屏幕下边缘。
-            modifier = Modifier.fillMaxSize().padding(bottom = 16.dp),
+            modifier = Modifier.fillMaxSize().padding(bottom = 66.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // 歌曲信息置顶。
