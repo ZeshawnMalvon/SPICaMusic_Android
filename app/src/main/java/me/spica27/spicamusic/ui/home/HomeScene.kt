@@ -132,12 +132,14 @@ fun HomeScreen() {
                 flightExtras = flightExtras,
             )
         },
-        flyer = {
+        flyer = { travelProvider ->
             val flightProgress = { sheetState.progress }
+            // 落点终点按当前帧卡片位移修正：两端真身都在随 top 平移，飞行层要跟同一条轨迹。
             // 封面：10dp 圆角方图 → 16dp 圆角大封面
             SharedFlightLayer(
                 state = coverFlight,
                 progress = flightProgress,
+                travelProvider = travelProvider,
                 fromCorner = 10.dp,
                 toCorner = 16.dp,
             ) { m ->
@@ -147,6 +149,7 @@ fun HomeScreen() {
             SharedFlightLayer(
                 state = playFlight,
                 progress = flightProgress,
+                travelProvider = travelProvider,
                 fromCorner = 16.dp,
                 endIsCircle = true,
             ) { m ->
@@ -174,6 +177,7 @@ fun HomeScreen() {
             SharedFlightLayer(
                 state = flightExtras.previous,
                 progress = flightProgress,
+                travelProvider = travelProvider,
             ) { m ->
                 Box(modifier = m, contentAlignment = Alignment.Center) {
                     Icon(
@@ -187,6 +191,7 @@ fun HomeScreen() {
             SharedFlightLayer(
                 state = flightExtras.next,
                 progress = flightProgress,
+                travelProvider = travelProvider,
             ) { m ->
                 Box(modifier = m, contentAlignment = Alignment.Center) {
                     Icon(
@@ -201,6 +206,7 @@ fun HomeScreen() {
             SharedFlightLayer(
                 state = flightExtras.title,
                 progress = flightProgress,
+                travelProvider = travelProvider,
                 uniformScale = true,
             ) { m ->
                 Text(
@@ -216,6 +222,7 @@ fun HomeScreen() {
             SharedFlightLayer(
                 state = flightExtras.artist,
                 progress = flightProgress,
+                travelProvider = travelProvider,
                 uniformScale = true,
             ) { m ->
                 Text(

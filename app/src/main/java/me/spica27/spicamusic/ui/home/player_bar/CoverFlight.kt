@@ -118,12 +118,16 @@ class PlayerFlightExtras(
  * @param toCorner 播放页那端的圆角（[endIsCircle] 为 true 时忽略）
  * @param endIsCircle 终点是圆形按钮（半径 = 短边一半），圆角随尺寸连续插值
  * @param uniformScale 等比缩放（文字用）：两端宽度差很大时不做横向拉伸，按高度比缩放并居中对齐
+ * @param travelProvider 迷你条从底到顶的行程。播放页真身被外层按 top = travel*(1-p) 平移，
+ *   终点是「页面内坐标」，必须加上当前帧的 top 才是屏幕位置；否则飞行元素朝一个固定点飞，
+ *   背景卡片却在移动，中途必然错拍（只在两端重合）。
  * @param content 元素内容，调用方以「终点尺寸」为基准布局，缩放由本图层负责
  */
 @Composable
 internal fun SharedFlightLayer(
     state: FlightRectState,
     progress: () -> Float,
+    travelProvider: () -> Float = { 0f },
     fromCorner: Dp = 10.dp,
     toCorner: Dp = 16.dp,
     endIsCircle: Boolean = false,
@@ -179,13 +183,21 @@ internal fun SharedFlightLayer(
                                 0f,
                                 1f,
                             )
-                        // 起点换算到本图层坐标系（终点本来就是）
+                        // 起点换算到本图层坐标系（raw 是屏幕坐标）
                         val fromCx = raw.left - layerOrigin.x + raw.width / 2f
                         val fromCy = raw.top - layerOrigin.y + raw.height / 2f
+                        // 终点 target 是「页面内坐标」。播放页整张卡片每帧被外层按
+                        // top = round(travel*(1-p)) 平移，真身的屏幕 Y = 页面内 Y + top。
+                        // 飞行终点必须跟着同一帧的 p 与量化方式走：
+                        // - 用归一化 e 会在 p=FLIGHT_END 时把飞行元素放到 top=0 的位置，
+                        //   而真身那时还差 travel*(1-0.996)≈8px，交接瞬间就跳这 8px；
+                        // - 用固定终点则全程与卡片错拍。
+                        val topNow = (travelProvider() * (1f - p)).roundToInt()
+                        val toCy = target.center.y + topNow
                         val w = lerp(raw.width, target.width, e)
                         val h = lerp(raw.height, target.height, e)
                         val cx = lerp(fromCx, target.center.x, e)
-                        val cy = lerp(fromCy, target.center.y, e)
+                        val cy = lerp(fromCy, toCy, e)
                         val sx = w / target.width
                         val sy = h / target.height
                         // 缩放绕节点中心，平移量按「目标中心 → 插值中心」算

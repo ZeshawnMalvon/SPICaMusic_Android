@@ -150,8 +150,10 @@ internal fun HomePlayerScaffold(
     active: Boolean = true,
     onMiniPlayerDragStart: () -> Unit = {},
     layout: BottomBarLayout = BottomBarLayout.Traditional,
-    // 一镜到底的飞行图层：调用方自己往里画（封面、播放键……），叠在最上层
-    flyer: @Composable () -> Unit = {},
+    // 一镜到底的飞行图层：调用方自己往里画（封面、播放键……），叠在最上层。
+    // travel 是 mini 条从底部到顶部的行程：两端真身都随 top = travel*(1-progress) 平移，
+    // 飞行层据此把「当前帧的真身位置」算出来，才能和背景同步。
+    flyer: @Composable (travelProvider: () -> Float) -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val reducedMotion = LocalReducedMotion.current
@@ -382,9 +384,10 @@ internal fun HomePlayerScaffold(
         }
 
     // 飞行图层：最上层，不拦截触摸（没有可点区域）。
+    // travel 在测量阶段写入，读取发生在绘制阶段，稳定且不触发重组。
     val flightSlot: @Composable () -> Unit =
-        remember(flyer) {
-            { Box(Modifier.fillMaxSize()) { flyer() } }
+        remember(flyer, measurements) {
+            { Box(Modifier.fillMaxSize()) { flyer { measurements.travel } } }
         }
 
     SubcomposeLayout(state = layoutState, modifier = modifier.fillMaxSize().imePadding().clipToBounds()) { constraints ->
