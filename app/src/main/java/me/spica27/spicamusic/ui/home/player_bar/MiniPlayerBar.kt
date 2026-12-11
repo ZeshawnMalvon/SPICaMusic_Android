@@ -73,12 +73,11 @@ internal fun MiniPlayerBar(
     val appearance = BottomBarAppearance.forLayout(layout)
     val container = appearance.miniPlayerContainerColor(colors)
     val foreground = appearance.miniPlayerContentColor(colors)
-    val coverSize = if (large) 60.dp else 44.dp
+    val coverSize = if (large) 72.dp else 44.dp
     val controlSize = if (large) 64.dp else 48.dp
     val iconSize = if (large) 32.dp else 24.dp
     val playIconSize = if (large) 35.dp else 26.dp
     val rowMinHeight = if (large) 94.dp else appearance.miniPlayerMinHeight
-    val rowVerticalPadding = if (large) 14.dp else 10.dp
 
     // 收起时采样起点；飞行中本条只留空位，由最上层飞行层画同一个元素。
     fun tracked(state: FlightRectState?): Modifier =
@@ -108,7 +107,7 @@ internal fun MiniPlayerBar(
                         Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     },
                 ).heightIn(min = rowMinHeight)
-                .padding(horizontal = 16.dp, vertical = rowVerticalPadding),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -117,7 +116,7 @@ internal fun MiniPlayerBar(
                 modifier =
                     Modifier
                         .size(coverSize)
-                        .clip(RoundedCornerShape(if (large) 12.dp else 10.dp))
+                        .clip(RoundedCornerShape(if (large) 14.dp else 10.dp))
                         .onGloballyPositioned { coords ->
                             // 只在收起时记录起点：展开后迷你条会随卡片上移到屏幕顶部，
                             // 那个位置不代表起点，飞回去时会把封面从天上扔下来
@@ -137,7 +136,7 @@ internal fun MiniPlayerBar(
                     title,
                     modifier = tracked(flightExtras?.title),
                     color = foreground,
-                    style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+                    style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -145,7 +144,7 @@ internal fun MiniPlayerBar(
                     artist,
                     modifier = tracked(flightExtras?.artist),
                     color = foreground.copy(alpha = 0.72f),
-                    style = if (large) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                    style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
