@@ -1,6 +1,5 @@
 package me.spica27.spicamusic.ui.home.player_bar
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -139,12 +138,13 @@ internal fun MiniPlayerBar(
                 ) {
                     IconButton(
                         onClick = onPlayPause,
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(colors.primary),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
                             if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             stringResource(if (isPlaying) R.string.pause else R.string.play),
-                            tint = colors.onPrimary,
+                            // 按钮底色已去掉，图标跟随 mini 条前景色（传统/悬浮都适配）
+                            tint = foreground,
                             // 26dp = 48dp 按钮的 0.55，与播放页按钮的图标比例一致：
                             // 一镜到底交接时图标不会先缩一下（飞行图层按终点尺寸缩放）
                             modifier = Modifier.size(26.dp),
