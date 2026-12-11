@@ -842,7 +842,7 @@ private fun PlayerPage(
             modifier
                 .navigationBarsPadding()
                 .padding(horizontal = Spacing.ExtraLarge)
-                .padding(top = Spacing.Medium, bottom = Spacing.Large + 50.dp),
+                .padding(top = Spacing.Medium, bottom = Spacing.Large),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // 封面使用剩余空间，下方信息和控件保持底部对齐。
@@ -1081,7 +1081,9 @@ private fun PlayerPage(
             pageOrigin = pageOrigin,
             progressProvider = progressProvider,
         )
-        Spacer(modifier = Modifier.height(Spacing.Medium))
+        // 底部四键单独下移：与上方间距 +50、底部 padding -50，两者抵消，
+        // 进度条和控制行位置不变（Column 里的 weight 吸收总量不变）
+        Spacer(modifier = Modifier.height(Spacing.Medium + 50.dp))
         SecondaryActions(
             modifier = Modifier.fillMaxWidth(),
             playMode = playMode,
@@ -1341,7 +1343,8 @@ private fun CarPlayerPage(
                 progressProvider = progressProvider,
             )
 
-            Spacer(modifier = Modifier.height(gap))
+            // 底部四键单独下移：上方间距 +50、底部 padding -50 抵消，进度条与控制行不动
+            Spacer(modifier = Modifier.height(gap + 50.dp))
 
             SecondaryActions(
                 modifier = Modifier.fillMaxWidth(),
