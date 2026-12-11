@@ -144,7 +144,6 @@ import me.spica27.spicamusic.player.api.PlayMode
 import me.spica27.spicamusic.player.api.SleepTimerState
 import me.spica27.spicamusic.ui.adaptive.LocalWindowLayout
 import me.spica27.spicamusic.ui.dialog.artistRouteFor
-import me.spica27.spicamusic.ui.glass.LocalLiquidGlassConfig
 import me.spica27.spicamusic.ui.home.TwoPaneHomeMinWidth
 import me.spica27.spicamusic.ui.home.player_bar.CoverFlightState
 import me.spica27.spicamusic.ui.home.player_bar.PlayButtonFlightState
@@ -2187,7 +2186,6 @@ internal fun TransportControls(
     pageOrigin: () -> Offset = { Offset.Zero },
     progressProvider: () -> Float = { 1f },
 ) {
-    val config = LocalLiquidGlassConfig.current
     val sideButtonSize = if (compact) 44.dp else 52.dp
     val playButtonSize = if (compact) 64.dp else 80.dp
     val sideIconSize = if (compact) 26.dp else 32.dp
@@ -2245,16 +2243,12 @@ internal fun TransportControls(
                                 Rect(coords.positionInRoot() - pageOrigin(), coords.size.toSize()),
                                 progressProvider(),
                             )
-                        }
-                        // 背景必须排在这个 graphicsLayer 之后：修饰符是「由外向内」绘制的，
-                        // 写在图层前面的 background 画在图层外面，alpha 盖不住它——
-                        // 飞行途中按钮本体透明了，圆的底色却一直留在原地。
-                        .graphicsLayer {
+                        }.graphicsLayer {
                             // 飞行中按钮由最上层图层画，这里只管落地那一帧
                             if (playFlight != null) {
                                 alpha = if (playFlight.flying(progressProvider())) 0f else 1f
                             }
-                        }.background(MaterialTheme.colorScheme.primary, CircleShape),
+                        },
             ) {
                 Box(
                     modifier =
@@ -2276,12 +2270,8 @@ internal fun TransportControls(
                                 } else {
                                     stringResource(R.string.play)
                                 },
-                            tint =
-                                if (config.enabled) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onPrimary
-                                },
+                            // 圆形底色已去掉，图标统一用 onSurface，与两侧按钮一致
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(playIconSize),
                         )
                     }
