@@ -79,8 +79,9 @@ fun HomeScreen() {
     val sheetState = rememberPlayerSheetState()
     // 进出动画刚度按窗口档位分：手机利落、车机维持原手感。判定与播放页一致（设计稿 dp）。
     // stiffness 是普通字段，这里赋值不会触发重组。
+    val isCarLayout = LocalWindowLayout.current.width >= TwoPaneHomeMinWidth
     sheetState.stiffness =
-        if (LocalWindowLayout.current.width >= TwoPaneHomeMinWidth) {
+        if (isCarLayout) {
             PlayerSheetState.CAR_SHEET_STIFFNESS
         } else {
             PlayerSheetState.PHONE_SHEET_STIFFNESS
@@ -124,6 +125,7 @@ fun HomeScreen() {
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
                 layout = bottomBarLayout,
+                large = isCarLayout,
             )
         },
         fullScreenPlayer = { progress, dragModifier, hiddenForPrewarm, sheetVisible ->

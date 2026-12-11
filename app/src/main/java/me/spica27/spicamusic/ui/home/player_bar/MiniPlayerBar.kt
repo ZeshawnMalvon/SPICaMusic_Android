@@ -66,11 +66,19 @@ internal fun MiniPlayerBar(
     hazeState: HazeState? = null,
     glassEnabled: Boolean = LocalLiquidGlassConfig.current.enabled,
     layout: BottomBarLayout = BottomBarLayout.Traditional,
+    /** 车机竖屏：只把 mini 条加高（左右宽度不变），封面、按钮、字号一起放大。 */
+    large: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val appearance = BottomBarAppearance.forLayout(layout)
     val container = appearance.miniPlayerContainerColor(colors)
     val foreground = appearance.miniPlayerContentColor(colors)
+    val coverSize = if (large) 80.dp else 44.dp
+    val controlSize = if (large) 80.dp else 48.dp
+    val iconSize = if (large) 40.dp else 24.dp
+    val playIconSize = if (large) 44.dp else 26.dp
+    val rowMinHeight = if (large) 140.dp else appearance.miniPlayerMinHeight
+    val rowVerticalPadding = if (large) 22.dp else 10.dp
 
     // 收起时采样起点；飞行中本条只留空位，由最上层飞行层画同一个元素。
     fun tracked(state: FlightRectState?): Modifier =
@@ -99,8 +107,8 @@ internal fun MiniPlayerBar(
                     } else {
                         Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     },
-                ).heightIn(min = appearance.miniPlayerMinHeight)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                ).heightIn(min = rowMinHeight)
+                .padding(horizontal = 16.dp, vertical = rowVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -108,8 +116,8 @@ internal fun MiniPlayerBar(
                 artwork = artwork,
                 modifier =
                     Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(coverSize)
+                        .clip(RoundedCornerShape(if (large) 16.dp else 10.dp))
                         .onGloballyPositioned { coords ->
                             // 只在收起时记录起点：展开后迷你条会随卡片上移到屏幕顶部，
                             // 那个位置不代表起点，飞回去时会把封面从天上扔下来
@@ -129,7 +137,7 @@ internal fun MiniPlayerBar(
                     title,
                     modifier = tracked(flightExtras?.title),
                     color = foreground,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -137,23 +145,23 @@ internal fun MiniPlayerBar(
                     artist,
                     modifier = tracked(flightExtras?.artist),
                     color = foreground.copy(alpha = 0.72f),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp).then(tracked(flightExtras?.previous))) {
+                IconButton(onClick = onPrevious, modifier = Modifier.size(controlSize).then(tracked(flightExtras?.previous))) {
                     Icon(
                         Icons.Rounded.SkipPrevious,
                         stringResource(R.string.previous_track),
                         tint = foreground,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(iconSize),
                     )
                 }
                 Box(
                     Modifier
-                        .size(48.dp)
+                        .size(controlSize)
                         .onGloballyPositioned { coords ->
                             // 起点只在完全收起时采样：展开过程中这条会被卡片一起拖上去
                             if (playFlight != null && sheetProgress() <= 0.002f) {
@@ -168,25 +176,24 @@ internal fun MiniPlayerBar(
                 ) {
                     IconButton(
                         onClick = onPlayPause,
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier.size(controlSize),
                     ) {
                         Icon(
                             if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             stringResource(if (isPlaying) R.string.pause else R.string.play),
                             // 按钮底色已去掉，图标跟随 mini 条前景色（传统/悬浮都适配）
                             tint = foreground,
-                            // 26dp = 48dp 按钮的 0.55，与播放页按钮的图标比例一致：
-                            // 一镜到底交接时图标不会先缩一下（飞行图层按终点尺寸缩放）
-                            modifier = Modifier.size(26.dp),
+                            // 与播放页按钮的图标比例保持一致：一镜到底交接时不缩一下
+                            modifier = Modifier.size(playIconSize),
                         )
                     }
                 }
-                IconButton(onClick = onNext, modifier = Modifier.size(48.dp).then(tracked(flightExtras?.next))) {
+                IconButton(onClick = onNext, modifier = Modifier.size(controlSize).then(tracked(flightExtras?.next))) {
                     Icon(
                         Icons.Rounded.SkipNext,
                         stringResource(R.string.next_track),
                         tint = foreground,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(iconSize),
                     )
                 }
             }
