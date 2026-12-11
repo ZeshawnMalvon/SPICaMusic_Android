@@ -183,21 +183,23 @@ internal fun SharedFlightLayer(
                                 0f,
                                 1f,
                             )
-                        // 起点换算到本图层坐标系（raw 是屏幕坐标）
+                        // 两端都换算到「顶部对齐」坐标系（placeRelative(0, top) 之前）：
+                        // - 起点 raw 采样于 mini 收起态，那时 top=travel，所以要减掉 travel；
+                        // - 终点 target 本来就是页面内坐标（报点时减过 pageOrigin），已经是。
+                        // 插值完成后统一加当前帧的 top = round(travel*(1-p))，与外层的
+                        // placeRelative 用完全相同的值和量化方式。这样进出两端都对齐：
+                        // - 进入交接 p=FLIGHT_END：top≈8px，飞行 Y=目标页内 Y+8 = 真身 Y；
+                        // - 退出交接 p=FLIGHT_START：top≈travel-8，飞行 Y=起点-8 = mini 真身 Y。
+                        // 任一端不补，交接帧就会差这约 8px，看着就是抖一下。
+                        val travel = travelProvider()
+                        val topNow = (travel * (1f - p)).roundToInt()
                         val fromCx = raw.left - layerOrigin.x + raw.width / 2f
-                        val fromCy = raw.top - layerOrigin.y + raw.height / 2f
-                        // 终点 target 是「页面内坐标」。播放页整张卡片每帧被外层按
-                        // top = round(travel*(1-p)) 平移，真身的屏幕 Y = 页面内 Y + top。
-                        // 飞行终点必须跟着同一帧的 p 与量化方式走：
-                        // - 用归一化 e 会在 p=FLIGHT_END 时把飞行元素放到 top=0 的位置，
-                        //   而真身那时还差 travel*(1-0.996)≈8px，交接瞬间就跳这 8px；
-                        // - 用固定终点则全程与卡片错拍。
-                        val topNow = (travelProvider() * (1f - p)).roundToInt()
-                        val toCy = target.center.y + topNow
+                        val fromCy = raw.top - layerOrigin.y + raw.height / 2f - travel
+                        val toCy = target.center.y
                         val w = lerp(raw.width, target.width, e)
                         val h = lerp(raw.height, target.height, e)
                         val cx = lerp(fromCx, target.center.x, e)
-                        val cy = lerp(fromCy, toCy, e)
+                        val cy = lerp(fromCy, toCy, e) + topNow
                         val sx = w / target.width
                         val sy = h / target.height
                         // 缩放绕节点中心，平移量按「目标中心 → 插值中心」算
