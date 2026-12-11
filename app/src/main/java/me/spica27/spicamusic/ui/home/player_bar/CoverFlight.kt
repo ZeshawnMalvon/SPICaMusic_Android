@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -58,42 +57,35 @@ open class FlightRectState {
     fun flying(progress: Float): Boolean = progress > FLIGHT_START && progress < FLIGHT_END && fromRect != null && toRect != null
 
     /**
-     * 接收播放页上报的落点。
+     * 接收播放页上报的落点。落点是「进度 1 时元素相对页面的矩形」，本质固定，
+     * 飞行期间一律不接受改写。
      *
-     * 飞行途中不改落点：飞行图层的节点尺寸与位置都由这个矩形决定，中途换一个值
-     * 就等于让元素在缩放过程中瞬移一格。收起过程中的小抖动也是这么来的
-     * （卡片在缩短，元素被重新裁一次）。
+     * 旧实现放行 >12px 的变化，本意是跟上真实布局变化；但动画中整页每帧被平移，
+     * 子元素的 positionInRoot() 与页面原点的采样存在相位差，弹簧中段每帧位移可达
+     * 几十 px，全被当成「真实变化」写进 toRect——飞行图层每帧拿新终点重算几何，
+     * 封面、按钮、歌名、歌手于是同步抖动，进出都一样。
      *
-     * 但「布局真的变了」（图标式规格行迟到、窗口尺寸变化）必须跟上，否则落地那一帧
-     * 会和真实元素错开——所以放行超过 [JUMP_TOLERANCE_PX] 的明显位移，只压小幅噪声。
+     * 飞行结束后（progress >= FLIGHT_END 或 <= FLIGHT_START）才接受刷新，
+     * 那时页面静止，采样稳定；下一次飞行的落点也就是对的。
      */
     fun submitTo(
         rect: Rect,
         progress: Float,
     ) {
-        val current = toRect
-        if (current == null) {
-            toRect = rect
-            return
+        // 首次落点必须接受：预热页可能在进度已经进入飞行区间时才开始测量。
+        if (toRect == null || !currentProgressInFlight(progress)) {
+            if (toRect != rect) toRect = rect
         }
-        if (flying(progress) && current.isCloseTo(rect)) return
-        if (current != rect) toRect = rect
     }
 
-    private fun Rect.isCloseTo(other: Rect): Boolean =
-        abs(left - other.left) < JUMP_TOLERANCE_PX &&
-            abs(top - other.top) < JUMP_TOLERANCE_PX &&
-            abs(width - other.width) < JUMP_TOLERANCE_PX &&
-            abs(height - other.height) < JUMP_TOLERANCE_PX
+    /** 是否处于飞行区间（与 [flying] 的进度判定一致，但不要求矩形齐备）。 */
+    private fun currentProgressInFlight(progress: Float): Boolean = progress > FLIGHT_START && progress < FLIGHT_END
 
     companion object {
         const val FLIGHT_START = 0.004f
 
         /** 飞行与真实元素的交接点；播放页的展开完成状态也用这个值，避免两处错帧。 */
         const val FLIGHT_END = 0.996f
-
-        /** 小于这个位移当作布局噪声（逐帧抖动），大于它当作真实布局变化。 */
-        const val JUMP_TOLERANCE_PX = 12f
     }
 }
 
