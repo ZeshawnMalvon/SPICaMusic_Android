@@ -473,7 +473,21 @@ fun ExpandedPlayerScreen(
     // 一帧，跟封面矩形相减后就会剩下一帧的位移量——飞行中的封面于是每帧被推一下，
     // 看着就是「放大的过程中跳了一下」。实时读坐标保证两端取自同一帧的布局结果。
     val pageCoords = remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val pageOrigin: () -> Offset = remember { { pageCoords.value?.positionInRoot() ?: Offset.Zero } }
+    // 页面原点要抵消手机 HorizontalPager 的水平滚动：预组合后播放页滑到屏幕外仍在报点，
+    // 不减掉这一页的位移，落点就会被写成负 x，从歌词页直接收起时一镜到底飞错位置。
+    // 车机的 phonePagerState 恒停在 0 页，补偿为 0，行为完全不变。
+    val pageOrigin: () -> Offset =
+        remember(phonePagerState) {
+            {
+                val coords = pageCoords.value
+                if (coords == null) {
+                    Offset.Zero
+                } else {
+                    val scroll = phonePagerState.currentPage + phonePagerState.currentPageOffsetFraction
+                    coords.positionInRoot() + Offset(-scroll * coords.size.width, 0f)
+                }
+            }
+        }
 
     // 在协程中同步播放位置，避免组合阶段读取高频状态。
     LaunchedEffect(mediaId, animationsEnabled) {
@@ -730,6 +744,10 @@ fun ExpandedPlayerScreen(
             // 右滑回到控制页；车机依旧是上面那套左右分栏，不受影响。
             HorizontalPager(
                 state = phonePagerState,
+                // 预组合相邻歌词页：否则首次左滑时现场组合整个 LyricsPanel
+                // （LazyColumn + 逐帧时钟 + Canvas）会连掉好几帧。落点已用 pageOrigin
+                // 抵消 pager 位移，屏幕外的播放页不会污染一镜到底。
+                beyondViewportPageCount = 1,
                 modifier =
                     Modifier
                         .fillMaxSize()
