@@ -144,7 +144,7 @@ internal fun MiniPlayerBar(
                     artist,
                     modifier = tracked(flightExtras?.artist),
                     color = foreground.copy(alpha = 0.72f),
-                    style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodySmall,
+                    style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
