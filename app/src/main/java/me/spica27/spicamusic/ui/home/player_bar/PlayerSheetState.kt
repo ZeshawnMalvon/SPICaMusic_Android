@@ -31,6 +31,12 @@ internal class PlayerSheetState(
         private set
     val isVisible by derivedStateOf { progress > 0f || targetExpanded || isDragging }
 
+    /**
+     * 展开 / 收起弹簧刚度。由 HomeScene 按窗口档位设置：手机更快、车机维持原手感。
+     * 只在这里读、不参与观察，赋值不会触发重组。
+     */
+    var stiffness: Float = CAR_SHEET_STIFFNESS
+
     private var animation: Job? = null
     private var dragDistance = 0f
 
@@ -51,9 +57,9 @@ internal class PlayerSheetState(
             scope.launch {
                 Animatable(progress).animateTo(
                     targetValue = target,
-                    // 感知时长 ∝ 1/√stiffness：450f 时整段约 0.5s，翻倍到 1s 需要刚度除以 4。
-                    // 再靠 visibilityThreshold 收掉尾巴，避免最后 0.5% 爬得太久。
-                    animationSpec = spring(dampingRatio = 1f, stiffness = SHEET_STIFFNESS, visibilityThreshold = 0.002f),
+                    // 感知时长 ∝ 1/√stiffness；再靠 visibilityThreshold 收掉尾巴，
+                    // 避免最后 0.5% 爬得太久。刚度由调用方按手机 / 车机设定。
+                    animationSpec = spring(dampingRatio = 1f, stiffness = stiffness, visibilityThreshold = 0.002f),
                     initialVelocity = velocity,
                 ) {
                     progress = value.coerceIn(0f, 1f)
@@ -99,14 +105,12 @@ internal class PlayerSheetState(
         progress = 0f
     }
 
-    private companion object {
-        /**
-         * 展开 / 收起整段约 1.2s（临界阻尼，两端不带过冲）。
-         *
-         * 感知时长 ∝ 1/√stiffness：450 ≈ 0.5s、112 ≈ 1.0s、70 ≈ 1.27s。
-         * 想再调手感只改这个数就行。
-         */
-        const val SHEET_STIFFNESS = 70f
+    companion object {
+        /** 车机原手感：整段约 1.2s（临界阻尼，两端不带过冲）。 */
+        const val CAR_SHEET_STIFFNESS = 70f
+
+        /** 手机：整段约 0.6s，进出更利落。感知时长 ∝ 1/√stiffness（450 ≈ 0.5s）。 */
+        const val PHONE_SHEET_STIFFNESS = 280f
     }
 }
 

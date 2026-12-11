@@ -578,11 +578,13 @@ fun ExpandedPlayerScreen(
             Column(
                 modifier =
                     paneModifier
-                        // 列表页时不接管下拉，避免顺手把播放页一起收了
-                        .then(if (carQueueOpen) Modifier else dragModifier)
-                        // 上滑翻页（跟手）：排在 dragModifier 之后（更靠内容，先拿到
-                        // 事件），只有向上拖动才认领，向下原样交给上面的下拉收起
-                        .then(if (carQueueOpen) Modifier else carQueueDragModifier),
+                        // 手机走 HorizontalPager，横向翻页手势必须独占 touch slop：
+                        // 整页再挂竖向 draggable / 上滑翻页会和 pager 抢事件，表现为
+                        // 「横滑一小段画面才跟着动」。手机下拉收起靠顶部 dragHandle
+                        // （它自身已带 dragModifier），不需要整页这层；车机无 pager，
+                        // 仍保留整页下拉与上滑翻队列，行为不变。
+                        .then(if (splitLayout && !carQueueOpen) dragModifier else Modifier)
+                        .then(if (splitLayout && !carQueueOpen) carQueueDragModifier else Modifier),
             ) {
                 dragHandle()
                 Box(

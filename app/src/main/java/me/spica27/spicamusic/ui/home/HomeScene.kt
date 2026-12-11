@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.rememberHazeState
 import me.spica27.spicamusic.R
 import me.spica27.spicamusic.artwork.artwork
+import me.spica27.spicamusic.ui.adaptive.LocalWindowLayout
 import me.spica27.spicamusic.ui.glass.LocalLiquidGlassConfig
 import me.spica27.spicamusic.ui.glass.liquidGlassSource
 import me.spica27.spicamusic.ui.home.homelib.TwoPaneHome
@@ -43,6 +44,7 @@ import me.spica27.spicamusic.ui.home.player_bar.MiniPlayerBar
 import me.spica27.spicamusic.ui.home.player_bar.PlayButtonFlightState
 import me.spica27.spicamusic.ui.home.player_bar.PlayerFlightExtras
 import me.spica27.spicamusic.ui.home.player_bar.PlayerSheetHandle
+import me.spica27.spicamusic.ui.home.player_bar.PlayerSheetState
 import me.spica27.spicamusic.ui.home.player_bar.SharedFlightLayer
 import me.spica27.spicamusic.ui.home.player_bar.rememberPlayerSheetState
 import me.spica27.spicamusic.ui.navigation.HomeRoute
@@ -75,6 +77,14 @@ fun HomeScreen() {
     val isPlaying by playerViewModel.isPlaying.collectAsStateWithLifecycle()
     val reducedMotion = LocalReducedMotion.current
     val sheetState = rememberPlayerSheetState()
+    // 进出动画刚度按窗口档位分：手机利落、车机维持原手感。判定与播放页一致（设计稿 dp）。
+    // stiffness 是普通字段，这里赋值不会触发重组。
+    sheetState.stiffness =
+        if (LocalWindowLayout.current.width >= TwoPaneHomeMinWidth) {
+            PlayerSheetState.CAR_SHEET_STIFFNESS
+        } else {
+            PlayerSheetState.PHONE_SHEET_STIFFNESS
+        }
     // 一镜到底：迷你条与播放页共用同一张封面、同一个播放键，由脚手架的最上层负责飞行
     val coverFlight = remember { CoverFlightState() }
     val playFlight = remember { PlayButtonFlightState() }
