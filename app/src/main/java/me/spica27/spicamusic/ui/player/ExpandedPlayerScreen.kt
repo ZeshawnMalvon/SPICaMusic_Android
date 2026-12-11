@@ -189,9 +189,9 @@ private const val PAGE_COUNT = 2
 const val DEFAULT_PAGE = 0
 const val QUEUE_PAGE = 1
 
-// 窄屏左右分页：歌词在左（右滑手指进入），封面控制在右（进入播放页的落点）。
-private const val PHONE_LYRICS_PAGE = 0
-private const val PHONE_PLAYER_PAGE = 1
+// 窄屏左右分页：封面控制在左（进入播放页的落点），歌词在右（左滑手指进入）。
+private const val PHONE_PLAYER_PAGE = 0
+private const val PHONE_LYRICS_PAGE = 1
 private const val PHONE_PAGE_COUNT = 2
 private const val PLAYER_SURFACE_ENTER_DURATION_MILLIS = 240
 private const val PLAYER_SURFACE_EXIT_DURATION_MILLIS = 160
@@ -309,8 +309,8 @@ fun ExpandedPlayerScreen(
     // 播放页只有一套：宽屏（车机 / 平板）左右分栏、歌词常驻右栏；窄屏改成上下分区。
     // 判定用设计稿 dp（AutoSize 已换算：手机约 375，车机 720）。
     val splitLayout = LocalWindowLayout.current.width >= TwoPaneHomeMinWidth
-    // 窄屏专用左右分页：第 0 页歌词、第 1 页封面 + 控制，默认落在控制页。
-    // 手指右滑 → 去左边的歌词页；左滑回来。车机走原来的分栏，不用这个状态。
+    // 窄屏专用左右分页：第 0 页封面 + 控制、第 1 页歌词，默认落在控制页。
+    // 手指左滑 → 去右边的歌词页；右滑回来。车机走原来的分栏，不用这个状态。
     val phonePagerState =
         rememberPagerState(initialPage = PHONE_PLAYER_PAGE, pageCount = { PHONE_PAGE_COUNT })
     // 队列在「左栏」滑出（宽屏右栏歌词照旧可见），这里只是它的开合状态。
@@ -461,7 +461,7 @@ fun ExpandedPlayerScreen(
 
     // 将连续进度转换为阈值状态，仅跨过阈值时触发重组。
     val isFullyExpanded by remember(progressProvider) {
-        derivedStateOf { progressProvider() > .99f }
+        derivedStateOf { progressProvider() >= FlightRectState.FLIGHT_END }
     }
     val isPlayerPageRevealed by remember(progressProvider) {
         derivedStateOf { progressProvider() > .4f }
@@ -724,8 +724,8 @@ fun ExpandedPlayerScreen(
                 lyricsPane(Modifier.weight(0.56f).fillMaxHeight(), LyricsDisplayMode.Car)
             }
         } else {
-            // 手机：封面控制与歌词彻底分成左右两页。手指右滑进入左侧歌词页，
-            // 左滑回到控制页；车机依旧是上面那套左右分栏，不受影响。
+            // 手机：封面控制与歌词彻底分成左右两页。手指左滑进入右侧歌词页，
+            // 右滑回到控制页；车机依旧是上面那套左右分栏，不受影响。
             HorizontalPager(
                 state = phonePagerState,
                 modifier =

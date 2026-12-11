@@ -86,8 +86,10 @@ open class FlightRectState {
             abs(width - other.width) < JUMP_TOLERANCE_PX &&
             abs(height - other.height) < JUMP_TOLERANCE_PX
 
-    private companion object {
+    companion object {
         const val FLIGHT_START = 0.004f
+
+        /** 飞行与真实元素的交接点；播放页的展开完成状态也用这个值，避免两处错帧。 */
         const val FLIGHT_END = 0.996f
 
         /** 小于这个位移当作布局噪声（逐帧抖动），大于它当作真实布局变化。 */
@@ -113,9 +115,6 @@ class PlayerFlightExtras(
     val title: FlightRectState = FlightRectState(),
     val artist: FlightRectState = FlightRectState(),
 )
-
-/** 飞行进度：两端速度为 0（smoothstep），收尾与真实元素交接时不会跳动。 */
-private fun flightEase(progress: Float): Float = progress * progress * (3f - 2f * progress)
 
 /**
  * 独立于迷你条与播放页的飞行图层，放在脚手架最上层。
@@ -178,7 +177,11 @@ internal fun SharedFlightLayer(
                             alpha = 0f
                             return@graphicsLayer
                         }
-                        val e = flightEase(p)
+                        // 直接用 sheet 原始进度：背景卡片、scrim 也都按它插值。
+                        // 之前这里再套一层 smoothstep，元素会比背景提前到位，
+                        // 快结束时「停在终点等背景」再交给真身，看着就是跳一下。
+                        // sheet 本身是临界阻尼弹簧，两端速度已经趋零，不需要二次缓动。
+                        val e = p
                         // 起点换算到本图层坐标系（终点本来就是）
                         val fromCx = raw.left - layerOrigin.x + raw.width / 2f
                         val fromCy = raw.top - layerOrigin.y + raw.height / 2f
