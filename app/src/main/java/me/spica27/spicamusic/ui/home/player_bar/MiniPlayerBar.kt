@@ -16,9 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +53,8 @@ internal fun MiniPlayerBar(
     isPlaying: Boolean,
     onExpand: () -> Unit,
     onPlayPause: () -> Unit,
-    onOpenQueue: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
     modifier: Modifier = Modifier,
     /** 展开进度：只用来判断封面是否已交给飞行图层，不参与布局。 */
     sheetProgress: () -> Float = { 0f },
@@ -118,8 +120,13 @@ internal fun MiniPlayerBar(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenQueue, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.PlaylistPlay, stringResource(R.string.queue), tint = foreground)
+                IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Rounded.SkipPrevious,
+                        stringResource(R.string.previous_track),
+                        tint = foreground,
+                        modifier = Modifier.size(24.dp),
+                    )
                 }
                 Box(
                     Modifier
@@ -151,6 +158,14 @@ internal fun MiniPlayerBar(
                         )
                     }
                 }
+                IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Rounded.SkipNext,
+                        stringResource(R.string.next_track),
+                        tint = foreground,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
             }
         }
     }
@@ -160,6 +175,6 @@ internal fun MiniPlayerBar(
 @Composable
 private fun MiniPlayerBarPreview() {
     MaterialTheme {
-        MiniPlayerBar("Unsayable", "Brambles", null, true, {}, {}, {})
+        MiniPlayerBar("Unsayable", "Brambles", null, true, {}, {}, {}, {})
     }
 }

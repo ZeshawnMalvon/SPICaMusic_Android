@@ -94,10 +94,8 @@ fun HomeScreen() {
                     sheetState.animateTo(true, reducedMotion)
                 },
                 onPlayPause = playerViewModel::togglePlayPause,
-                onOpenQueue = {
-                    initialPlayerPage = QUEUE_PAGE
-                    sheetState.animateTo(true, reducedMotion)
-                },
+                onPrevious = playerViewModel::skipToPrevious,
+                onNext = playerViewModel::skipToNext,
                 modifier = dragModifier,
                 sheetProgress = { sheetState.progress },
                 coverFlight = coverFlight,
