@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -100,6 +101,19 @@ class CoverFlightState : FlightRectState()
 /** 播放键：迷你条 48dp 圆角方块 → 播放页圆形主按钮。 */
 class PlayButtonFlightState : FlightRectState()
 
+/**
+ * ExtraPlayer → mini 条之间另外四个共享元素：上一曲、下一曲、歌名、歌手。
+ *
+ * 单独装在一个对象里，避免每加一个元素就给播放页 / 控制行再加一层参数。
+ */
+@Stable
+class PlayerFlightExtras(
+    val previous: FlightRectState = FlightRectState(),
+    val next: FlightRectState = FlightRectState(),
+    val title: FlightRectState = FlightRectState(),
+    val artist: FlightRectState = FlightRectState(),
+)
+
 /** 飞行进度：两端速度为 0（smoothstep），收尾与真实元素交接时不会跳动。 */
 private fun flightEase(progress: Float): Float = progress * progress * (3f - 2f * progress)
 
@@ -112,6 +126,7 @@ private fun flightEase(progress: Float): Float = progress * progress * (3f - 2f 
  * @param fromCorner 迷你条那端的圆角
  * @param toCorner 播放页那端的圆角（[endIsCircle] 为 true 时忽略）
  * @param endIsCircle 终点是圆形按钮（半径 = 短边一半），圆角随尺寸连续插值
+ * @param uniformScale 等比缩放（文字用）：两端宽度差很大时不做横向拉伸，按高度比缩放并居中对齐
  * @param content 元素内容，调用方以「终点尺寸」为基准布局，缩放由本图层负责
  */
 @Composable
@@ -121,6 +136,7 @@ internal fun SharedFlightLayer(
     fromCorner: Dp = 10.dp,
     toCorner: Dp = 16.dp,
     endIsCircle: Boolean = false,
+    uniformScale: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable (Modifier) -> Unit,
 ) {
@@ -172,15 +188,25 @@ internal fun SharedFlightLayer(
                         val cy = lerp(fromCy, target.center.y, e)
                         val sx = w / target.width
                         val sy = h / target.height
-                        scaleX = sx
-                        scaleY = sy
                         // 缩放绕节点中心，平移量按「目标中心 → 插值中心」算
                         translationX = cx - (target.left + target.width / 2f)
                         translationY = cy - (target.top + target.height / 2f)
-                        // 圆角在本地坐标里生效、会随缩放一起放大，先除掉缩放
-                        val radius = lerp(fromRadiusPx, toRadiusPx, e) / min(sx, sy).coerceAtLeast(0.01f)
-                        shape = RoundedCornerShape(CornerSize(radius))
-                        clip = true
+                        if (uniformScale) {
+                            // 文字两端的宽度差可能很大（mini 里是文字实际宽，播放页里是整行宽），
+                            // 非等比缩放会把字压扁；按高度比等比缩放，中心对齐即可。
+                            val scale = sy
+                            scaleX = scale
+                            scaleY = scale
+                            shape = RectangleShape
+                            clip = false
+                        } else {
+                            scaleX = sx
+                            scaleY = sy
+                            // 圆角在本地坐标里生效、会随缩放一起放大，先除掉缩放
+                            val radius = lerp(fromRadiusPx, toRadiusPx, e) / min(sx, sy).coerceAtLeast(0.01f)
+                            shape = RoundedCornerShape(CornerSize(radius))
+                            clip = true
+                        }
                         alpha = 1f
                     },
             ) {

@@ -61,6 +61,8 @@ internal fun MiniPlayerBar(
     coverFlight: CoverFlightState? = null,
     /** 播放键的一镜到底：飞行中这里只留空位。 */
     playFlight: PlayButtonFlightState? = null,
+    /** 上一曲 / 下一曲 / 歌名 / 歌手的一镜到底落点。 */
+    flightExtras: PlayerFlightExtras? = null,
     hazeState: HazeState? = null,
     glassEnabled: Boolean = LocalLiquidGlassConfig.current.enabled,
     layout: BottomBarLayout = BottomBarLayout.Traditional,
@@ -69,6 +71,19 @@ internal fun MiniPlayerBar(
     val appearance = BottomBarAppearance.forLayout(layout)
     val container = appearance.miniPlayerContainerColor(colors)
     val foreground = appearance.miniPlayerContentColor(colors)
+
+    // 收起时采样起点；飞行中本条只留空位，由最上层飞行层画同一个元素。
+    fun tracked(state: FlightRectState?): Modifier =
+        Modifier
+            .onGloballyPositioned { coords ->
+                if (state != null && sheetProgress() <= 0.002f) {
+                    state.fromRect = Rect(coords.positionInRoot(), coords.size.toSize())
+                }
+            }.graphicsLayer {
+                if (state != null) {
+                    alpha = if (state.flying(sheetProgress())) 0f else 1f
+                }
+            }
     Column(
         modifier
             .fillMaxWidth()
@@ -110,9 +125,17 @@ internal fun MiniPlayerBar(
                         },
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, color = foreground, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title,
+                    modifier = tracked(flightExtras?.title),
+                    color = foreground,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     artist,
+                    modifier = tracked(flightExtras?.artist),
                     color = foreground.copy(alpha = 0.72f),
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
@@ -120,7 +143,7 @@ internal fun MiniPlayerBar(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp).then(tracked(flightExtras?.previous))) {
                     Icon(
                         Icons.Rounded.SkipPrevious,
                         stringResource(R.string.previous_track),
@@ -158,7 +181,7 @@ internal fun MiniPlayerBar(
                         )
                     }
                 }
-                IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = onNext, modifier = Modifier.size(48.dp).then(tracked(flightExtras?.next))) {
                     Icon(
                         Icons.Rounded.SkipNext,
                         stringResource(R.string.next_track),

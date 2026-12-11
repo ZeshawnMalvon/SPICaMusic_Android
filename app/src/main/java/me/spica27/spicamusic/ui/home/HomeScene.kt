@@ -3,11 +3,15 @@ package me.spica27.spicamusic.ui.home
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -19,7 +23,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -30,9 +37,11 @@ import me.spica27.spicamusic.ui.glass.LocalLiquidGlassConfig
 import me.spica27.spicamusic.ui.glass.liquidGlassSource
 import me.spica27.spicamusic.ui.home.homelib.TwoPaneHome
 import me.spica27.spicamusic.ui.home.player_bar.CoverFlightState
+import me.spica27.spicamusic.ui.home.player_bar.FlightRectState
 import me.spica27.spicamusic.ui.home.player_bar.HomePlayerScaffold
 import me.spica27.spicamusic.ui.home.player_bar.MiniPlayerBar
 import me.spica27.spicamusic.ui.home.player_bar.PlayButtonFlightState
+import me.spica27.spicamusic.ui.home.player_bar.PlayerFlightExtras
 import me.spica27.spicamusic.ui.home.player_bar.PlayerSheetHandle
 import me.spica27.spicamusic.ui.home.player_bar.SharedFlightLayer
 import me.spica27.spicamusic.ui.home.player_bar.rememberPlayerSheetState
@@ -69,6 +78,7 @@ fun HomeScreen() {
     // 一镜到底：迷你条与播放页共用同一张封面、同一个播放键，由脚手架的最上层负责飞行
     val coverFlight = remember { CoverFlightState() }
     val playFlight = remember { PlayButtonFlightState() }
+    val flightExtras = remember { PlayerFlightExtras() }
     // 这里不再读 sheetState.isVisible：可见性一变 HomeScene 重组会让 fullScreenPlayer
     // lambda 换新、播放页整棵组合被重建，点击展开就会卡一下。
     // 脚手架内部自己按可见性放开交互；播放页在 lambda 里通过稳定 lambda 自己判断。
@@ -100,6 +110,7 @@ fun HomeScreen() {
                 sheetProgress = { sheetState.progress },
                 coverFlight = coverFlight,
                 playFlight = playFlight,
+                flightExtras = flightExtras,
                 hazeState = hazeState,
                 glassEnabled = glassEnabled,
                 layout = bottomBarLayout,
@@ -118,6 +129,7 @@ fun HomeScreen() {
                 dragModifier = dragModifier,
                 coverFlight = coverFlight,
                 playFlight = playFlight,
+                flightExtras = flightExtras,
             )
         },
         flyer = {
@@ -148,6 +160,72 @@ fun HomeScreen() {
                         modifier = Modifier.fillMaxSize(0.55f),
                     )
                 }
+            }
+            // 另外四个共享元素：上一曲 / 下一曲按钮，歌名 / 歌手。
+            // 落点全部由播放页按页面坐标上报，这里只按进度画同一次飞行。
+            val density = LocalDensity.current
+            val flyTitle = displayedMediaItem?.mediaMetadata?.title?.toString() ?: stringResource(R.string.unknown_song)
+            val flyArtist = displayedMediaItem?.mediaMetadata?.artist?.toString() ?: stringResource(R.string.unknown_artist)
+
+            fun iconPxToDp(state: FlightRectState): Dp =
+                with(density) {
+                    (state.toRect?.height?.times(0.62f) ?: 32.dp.toPx()).toDp()
+                }
+            SharedFlightLayer(
+                state = flightExtras.previous,
+                progress = flightProgress,
+            ) { m ->
+                Box(modifier = m, contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.SkipPrevious,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(iconPxToDp(flightExtras.previous)),
+                    )
+                }
+            }
+            SharedFlightLayer(
+                state = flightExtras.next,
+                progress = flightProgress,
+            ) { m ->
+                Box(modifier = m, contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.SkipNext,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(iconPxToDp(flightExtras.next)),
+                    )
+                }
+            }
+            // 文字两端宽度差很大，走等比缩放，避免横向压扁。
+            SharedFlightLayer(
+                state = flightExtras.title,
+                progress = flightProgress,
+                uniformScale = true,
+            ) { m ->
+                Text(
+                    text = flyTitle,
+                    modifier = m,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            SharedFlightLayer(
+                state = flightExtras.artist,
+                progress = flightProgress,
+                uniformScale = true,
+            ) { m ->
+                Text(
+                    text = flyArtist,
+                    modifier = m,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                )
             }
         },
     ) { padding ->

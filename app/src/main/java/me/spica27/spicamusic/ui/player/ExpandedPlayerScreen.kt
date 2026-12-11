@@ -146,7 +146,9 @@ import me.spica27.spicamusic.ui.adaptive.LocalWindowLayout
 import me.spica27.spicamusic.ui.dialog.artistRouteFor
 import me.spica27.spicamusic.ui.home.TwoPaneHomeMinWidth
 import me.spica27.spicamusic.ui.home.player_bar.CoverFlightState
+import me.spica27.spicamusic.ui.home.player_bar.FlightRectState
 import me.spica27.spicamusic.ui.home.player_bar.PlayButtonFlightState
+import me.spica27.spicamusic.ui.home.player_bar.PlayerFlightExtras
 import me.spica27.spicamusic.ui.navigation.ConfirmationDialogRoute
 import me.spica27.spicamusic.ui.navigation.LocalBackStack
 import me.spica27.spicamusic.ui.navigation.Route
@@ -293,6 +295,8 @@ fun ExpandedPlayerScreen(
     coverFlight: CoverFlightState? = null,
     // 与迷你播放条共享播放键：同理，只报落地坐标
     playFlight: PlayButtonFlightState? = null,
+    // 上一曲 / 下一曲 / 歌名 / 歌手的一镜到底落点
+    flightExtras: PlayerFlightExtras? = null,
 ) {
     val backStack = LocalBackStack.current
     var playerSurface by remember { mutableStateOf(PlayerSurface.Player) }
@@ -641,6 +645,7 @@ fun ExpandedPlayerScreen(
                                 coverFlight = coverFlight,
                                 pageOrigin = pageOrigin,
                                 playFlight = playFlight,
+                                flightExtras = flightExtras,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -795,6 +800,7 @@ private fun PlayerPage(
     // 共享封面 / 播放键：本页把落点报给外层，飞行由脚手架画
     coverFlight: CoverFlightState? = null,
     playFlight: PlayButtonFlightState? = null,
+    flightExtras: PlayerFlightExtras? = null,
     pageOrigin: () -> Offset = { Offset.Zero },
 ) {
     // 读取动态封面设置
@@ -1136,6 +1142,7 @@ private fun CarPlayerPage(
     // 共享封面 / 播放键：本页把落点报给外层，飞行由脚手架画
     coverFlight: CoverFlightState? = null,
     playFlight: PlayButtonFlightState? = null,
+    flightExtras: PlayerFlightExtras? = null,
     pageOrigin: () -> Offset = { Offset.Zero },
 ) {
     val preferencesManager: PreferencesManager = koinInject()
@@ -1217,6 +1224,10 @@ private fun CarPlayerPage(
                 title = title,
                 artist = artist,
                 largeText = !compact,
+                titleFlight = flightExtras?.title,
+                artistFlight = flightExtras?.artist,
+                pageOrigin = pageOrigin,
+                progressProvider = progressProvider,
                 onArtistClick =
                     if (artistName != null && !openingArtist) {
                         { _ ->
@@ -1338,6 +1349,8 @@ private fun CarPlayerPage(
                 onNextClick = onNextClick,
                 compact = compact,
                 playFlight = playFlight,
+                previousFlight = flightExtras?.previous,
+                nextFlight = flightExtras?.next,
                 pageOrigin = pageOrigin,
                 progressProvider = progressProvider,
             )
@@ -2112,7 +2125,26 @@ private fun SongInfo(
     /** 车机竖屏分栏下放大一档，便于远距离辨认。 */
     largeText: Boolean = false,
     modifier: Modifier = Modifier,
+    // 与 mini 条共享歌名 / 歌手：本页只报落地坐标，飞行由外层脚手架画
+    titleFlight: FlightRectState? = null,
+    artistFlight: FlightRectState? = null,
+    pageOrigin: () -> Offset = { Offset.Zero },
+    progressProvider: () -> Float = { 1f },
 ) {
+    fun flight(state: FlightRectState?): Modifier =
+        Modifier
+            .onGloballyPositioned { coords ->
+                if (state != null) {
+                    state.submitTo(
+                        Rect(coords.positionInRoot() - pageOrigin(), coords.size.toSize()),
+                        progressProvider(),
+                    )
+                }
+            }.graphicsLayer {
+                if (state != null) {
+                    alpha = if (state.flying(progressProvider())) 0f else 1f
+                }
+            }
     val titleStyle =
         if (largeText) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge
     val artistStyle =
@@ -2129,7 +2161,7 @@ private fun SongInfo(
             contentKey = { it },
         ) { title ->
             Text(
-                modifier = Modifier.fillMaxWidth().basicMarquee(),
+                modifier = Modifier.fillMaxWidth().then(flight(titleFlight)).basicMarquee(),
                 text = title,
                 style = titleStyle,
                 fontWeight = FontWeight.Bold,
@@ -2152,6 +2184,7 @@ private fun SongInfo(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .then(flight(artistFlight))
                         .clickHighlight(
                             enabled = onArtistClick != null,
                             onClickLabel = stringResource(R.string.view_artist),
@@ -2183,6 +2216,9 @@ internal fun TransportControls(
     compact: Boolean = false,
     /** 播放键一镜到底：本页只报落点，飞行由外层脚手架画。 */
     playFlight: PlayButtonFlightState? = null,
+    /** 上一曲 / 下一曲一镜到底：同上，只报落点。 */
+    previousFlight: FlightRectState? = null,
+    nextFlight: FlightRectState? = null,
     pageOrigin: () -> Offset = { Offset.Zero },
     progressProvider: () -> Float = { 1f },
 ) {
@@ -2195,6 +2231,21 @@ internal fun TransportControls(
     val secondarySpan = 48.dp * 4 + 20.dp * 3
     val transportSpan = sideButtonSize * 2 + playButtonSize
     val sideGap = ((secondarySpan - transportSpan) / 2).coerceAtLeast(Spacing.Small)
+
+    fun flight(state: FlightRectState?): Modifier =
+        Modifier
+            .onGloballyPositioned { coords ->
+                if (state != null) {
+                    state.submitTo(
+                        Rect(coords.positionInRoot() - pageOrigin(), coords.size.toSize()),
+                        progressProvider(),
+                    )
+                }
+            }.graphicsLayer {
+                if (state != null) {
+                    alpha = if (state.flying(progressProvider())) 0f else 1f
+                }
+            }
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.Center,
@@ -2206,7 +2257,7 @@ internal fun TransportControls(
         ) {
             IconButton(
                 onClick = onPreviousClick,
-                modifier = Modifier.size(sideButtonSize),
+                modifier = Modifier.size(sideButtonSize).then(flight(previousFlight)),
                 colors =
                     IconButtonDefaults.iconButtonColors(
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2280,7 +2331,7 @@ internal fun TransportControls(
 
             IconButton(
                 onClick = onNextClick,
-                modifier = Modifier.size(sideButtonSize),
+                modifier = Modifier.size(sideButtonSize).then(flight(nextFlight)),
                 colors =
                     IconButtonDefaults.iconButtonColors(
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
