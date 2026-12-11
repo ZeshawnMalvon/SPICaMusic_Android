@@ -177,11 +177,16 @@ internal fun SharedFlightLayer(
                             alpha = 0f
                             return@graphicsLayer
                         }
-                        // 直接用 sheet 原始进度：背景卡片、scrim 也都按它插值。
-                        // 之前这里再套一层 smoothstep，元素会比背景提前到位，
-                        // 快结束时「停在终点等背景」再交给真身，看着就是跳一下。
-                        // sheet 本身是临界阻尼弹簧，两端速度已经趋零，不需要二次缓动。
-                        val e = p
+                        // 与背景同时间源（sheet 原始进度，弹簧已自带缓动，不再套 smoothstep），
+                        // 但把 [FLIGHT_START, FLIGHT_END] 归一化到 [0, 1]：交接那一帧 e 正好 = 1，
+                        // 飞行层几何精确落在终点，与真身完全重合。
+                        // 未归一化时交接处还差 0.4% 位移（大封面约 1~2px），落地就抖一下。
+                        // 归一化曲线中段几乎恒等于原始 p（分母 0.992），不会与背景脱节。
+                        val e =
+                            ((p - FlightRectState.FLIGHT_START) / (FlightRectState.FLIGHT_END - FlightRectState.FLIGHT_START)).coerceIn(
+                                0f,
+                                1f,
+                            )
                         // 起点换算到本图层坐标系（终点本来就是）
                         val fromCx = raw.left - layerOrigin.x + raw.width / 2f
                         val fromCy = raw.top - layerOrigin.y + raw.height / 2f
