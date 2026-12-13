@@ -147,7 +147,10 @@ class SettingsViewModel(
 
     fun setFloatingLyricsShadowAlpha(alpha: Float) {
         viewModelScope.launch {
-            settingsUseCases.setFloat(SettingsUseCases.Keys.FLOATING_LYRICS_SHADOW_ALPHA, alpha.coerceIn(0f, 1f))
+            settingsUseCases.setFloat(
+                SettingsUseCases.Keys.FLOATING_LYRICS_SHADOW_ALPHA,
+                alpha.coerceIn(0f, MAX_SHADOW_ALPHA),
+            )
         }
     }
 
@@ -215,5 +218,8 @@ class SettingsViewModel(
         /** 阴影默认值：与 FloatingLyricsService 的兜底一致，保证设置页显示与实际渲染同源。 */
         const val DEFAULT_SHADOW_DEPTH = 0.35f
         const val DEFAULT_SHADOW_ALPHA = 0.7f
+
+        /** 浓度上限 150%：0~100% 走 alpha，超出部分由服务多画一层加强。 */
+        const val MAX_SHADOW_ALPHA = 1.5f
     }
 }

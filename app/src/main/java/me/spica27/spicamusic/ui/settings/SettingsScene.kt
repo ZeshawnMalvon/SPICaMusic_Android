@@ -461,8 +461,9 @@ fun SettingsScreen(
                             summary = stringResource(R.string.settings_floating_lyrics_shadow_alpha_subtitle),
                             icon = Icons.Default.BlurOn,
                             value = floatingLyricsShadowAlpha,
-                            valueRange = 0f..1f,
-                            steps = 9,
+                            // 上限 150%：超过 100% 的那截由服务多画一层阴影来加强
+                            valueRange = 0f..SettingsViewModel.MAX_SHADOW_ALPHA,
+                            steps = 14,
                             valueLabel = { "${(it * 100).roundToInt()}%" },
                             onValueChange = viewModel::setFloatingLyricsShadowAlpha,
                         )

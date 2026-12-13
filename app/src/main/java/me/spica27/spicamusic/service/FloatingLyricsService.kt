@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -20,6 +21,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -67,9 +69,9 @@ class FloatingLyricsService : Service() {
     private var rootView: LinearLayout? = null
     private var params: WindowManager.LayoutParams? = null
 
-    private lateinit var prevLine: TextView
-    private lateinit var currentLine: TextView
-    private lateinit var nextLine: TextView
+    private lateinit var prevLine: LyricsLineView
+    private lateinit var currentLine: LyricsLineView
+    private lateinit var nextLine: LyricsLineView
 
     /** 当前曲目解析后的歌词；切歌时重建。 */
     private var lyrics: LyricsViewModel.ParsedLyrics? = null
@@ -192,15 +194,15 @@ class FloatingLyricsService : Service() {
         color: Int,
         bold: Boolean,
         maxLines: Int,
-    ): TextView =
-        TextView(this).apply {
+    ): LyricsLineView =
+        LyricsLineView(this).apply {
             setTextColor(color)
             gravity = Gravity.CENTER
             this.maxLines = maxLines
             ellipsize = null
             setLineSpacing(0f, 1.08f)
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            // 阴影不在这里写死：由 applyAppearance() 按用户设置统一刷（无背景时靠它保证浅色壁纸上仍能看清）
+            // 阴影不在这里写死：由 applyShadow() 按用户设置统一刷（无背景时靠它保证浅色壁纸上仍能看清）
         }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
@@ -264,15 +266,22 @@ class FloatingLyricsService : Service() {
 
     /**
      * 文字阴影：深度换算模糊半径（0 即彻底关掉，Android 对 radius<=0 不绘制阴影），
-     * 浓度换算 alpha。半径越大小幅下沉越多，否则只是一圈发光描边，压在浅色壁纸上反而糊。
+     * 浓度换算 alpha；浓度超过 100% 的部分交给 [LyricsLineView] 多画一遍来加强。
+     * 半径越大小幅下沉越多，否则只是一圈发光描边，压在浅色壁纸上反而糊。
      */
     private fun applyShadow() {
         val radius = dp(SHADOW_MAX_RADIUS_DP * shadowDepth.coerceIn(0f, 1f)).toFloat()
-        val alpha = (shadowAlpha.coerceIn(0f, 1f) * 255f).roundToInt()
+        val concentration = shadowAlpha.coerceIn(0f, SHADOW_ALPHA_MAX)
+        val alpha = (concentration.coerceAtMost(1f) * 255f).roundToInt()
+        // 100%~150% 折成 0~1 的「额外一层」，由 LyricsLineView 用更大半径再画一遍
+        val extra = (concentration - 1f).coerceAtLeast(0f) * 2f
         val color = Color.argb(alpha, 0, 0, 0)
         val dy = radius * SHADOW_DROP_RATIO
         listOf(prevLine, currentLine, nextLine).forEach { tv ->
-            tv.setShadowLayer(radius, 0f, dy, color)
+            tv.shadowRadiusPx = radius
+            tv.shadowDyPx = dy
+            tv.shadowColorValue = color
+            tv.extraPass = extra
             // 部分机型改阴影参数后要重绘才生效
             tv.invalidate()
         }
@@ -417,9 +426,43 @@ class FloatingLyricsService : Service() {
             }
         if (index == lastIndex) return
         lastIndex = index
-        prevLine.text = lineText(items.getOrNull(index - 1))
-        currentLine.text = lineText(items.getOrNull(index))
-        nextLine.text = lineText(items.getOrNull(index + 1))
+        swapLine(prevLine, lineText(items.getOrNull(index - 1)), PREV_NEXT_RISE_DP, SIDE_ANIM_MS)
+        swapLine(currentLine, lineText(items.getOrNull(index)), CURRENT_RISE_DP, CURRENT_ANIM_MS)
+        swapLine(nextLine, lineText(items.getOrNull(index + 1)), PREV_NEXT_RISE_DP, SIDE_ANIM_MS)
+    }
+
+    /**
+     * 换行时把新文字从下方浮上来并淡入（当前句位移更大、时间更长）。
+     *
+     * 只做「进入」不做「退出」：TextView 只有一份文本，先滑出再换字要两段动画串起来，
+     * 快歌 / 拖进度条时容易串台；单纯浮入已经足够消除硬切，而且不会把上一次动画卡在半路。
+     */
+    private fun swapLine(
+        tv: TextView,
+        text: String,
+        riseDp: Float,
+        durationMs: Long,
+    ) {
+        if (tv.text.toString() == text) {
+            // 内容没变，但上一次动画可能被打断，留了半透明/位移的残影：复位
+            if (tv.alpha != 1f || tv.translationY != 0f) {
+                tv.animate().cancel()
+                tv.alpha = 1f
+                tv.translationY = 0f
+            }
+            return
+        }
+        tv.animate().cancel()
+        tv.text = text
+        tv.alpha = 0f
+        tv.translationY = dp(riseDp).toFloat()
+        tv
+            .animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(durationMs)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
     }
 
     private fun lineText(item: LyricItem?): String =
@@ -430,9 +473,9 @@ class FloatingLyricsService : Service() {
         }
 
     private fun showPlaceholder() {
-        prevLine.text = ""
-        currentLine.text = getString(R.string.floating_lyrics_idle)
-        nextLine.text = ""
+        swapLine(prevLine, "", PREV_NEXT_RISE_DP, SIDE_ANIM_MS)
+        swapLine(currentLine, getString(R.string.floating_lyrics_idle), CURRENT_RISE_DP, CURRENT_ANIM_MS)
+        swapLine(nextLine, "", PREV_NEXT_RISE_DP, SIDE_ANIM_MS)
     }
 
     // ── 前台通知 ──────────────────────────────────────────────────────
@@ -503,6 +546,15 @@ class FloatingLyricsService : Service() {
         private const val DEFAULT_SHADOW_DEPTH = 0.35f
         private const val DEFAULT_SHADOW_ALPHA = 0.7f
 
+        /** 浓度上限 150%：0~100% 走 alpha，100%~150% 走额外一层，见 [LyricsLineView]。 */
+        const val SHADOW_ALPHA_MAX = 1.5f
+
+        /** 换行动效：新一行从下方浮上来并淡入，替代直接 setText 的生硬跳变。 */
+        private const val CURRENT_RISE_DP = 10f
+        private const val PREV_NEXT_RISE_DP = 6f
+        private const val CURRENT_ANIM_MS = 200L
+        private const val SIDE_ANIM_MS = 150L
+
         /** 供设置页调用：启动 / 停止悬浮歌词。 */
         fun start(context: Context) {
             val intent = Intent(context, FloatingLyricsService::class.java)
@@ -518,5 +570,37 @@ class FloatingLyricsService : Service() {
         }
 
         fun canDraw(context: Context): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+    }
+}
+
+/**
+ * 桌面歌词的单行 View。
+ *
+ * 「浓度」超过 100% 后 alpha 已经封顶（255），再抬没意义，所以把多出来的那部分换成**多画一遍**：
+ * 先用更大半径、更实的阴影铺一层底，再画正文与正常阴影。视觉上光晕更厚、字缘更实，
+ * 比单纯堆 alpha 更能压住浅色壁纸，也不会把白字糊成一团。
+ */
+private class LyricsLineView(
+    context: Context,
+) : TextView(context) {
+    var shadowRadiusPx = 0f
+    var shadowDyPx = 0f
+    var shadowColorValue = Color.BLACK
+
+    /** 0 = 只画一遍；>0 时先画一遍更强的阴影（0~1，对应浓度 100%~150%）。 */
+    var extraPass = 0f
+
+    override fun onDraw(canvas: Canvas) {
+        if (extraPass > 0f && shadowRadiusPx > 0f) {
+            paint.setShadowLayer(
+                shadowRadiusPx * (1f + extraPass * 1.6f),
+                0f,
+                shadowDyPx * (1f + extraPass),
+                shadowColorValue,
+            )
+            super.onDraw(canvas)
+        }
+        paint.setShadowLayer(shadowRadiusPx, 0f, shadowDyPx, shadowColorValue)
+        super.onDraw(canvas)
     }
 }
