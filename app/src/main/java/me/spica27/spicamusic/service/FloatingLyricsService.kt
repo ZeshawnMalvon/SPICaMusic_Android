@@ -87,8 +87,8 @@ class FloatingLyricsService : Service() {
     private var shadowDepth = DEFAULT_SHADOW_DEPTH
     private var shadowAlpha = DEFAULT_SHADOW_ALPHA
 
-    /** 上一次应用的窗口总宽（px），行宽变化时用它把窗口拉回原来的中心点。 */
-    private var lastWindowWidthPx = 0
+    /** 上一次布局出来的窗口宽度（px），宽度变化时用它把窗口拉回原来的中心点。 */
+    private var lastLaidOutWidth = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -148,19 +148,36 @@ class FloatingLyricsService : Service() {
         currentLine = makeLine(Color.WHITE, true, CURRENT_MAX_LINES)
         nextLine = makeLine(Color.argb(170, 255, 255, 255), false, PREV_NEXT_MAX_LINES)
 
-        // 三行等宽居中；整个容器宽度由行宽撑开，字号变化时由 applyAppearance 同步调整
+        // 三行各自 wrap：窗口宽度 = 最长那一行，最长不超过屏幕宽（minus 左右内边距）。
+        // 短句时不会缩成一小条（有 minWidth 兜着），长句能一路铺到屏幕两边。
         listOf(prevLine, currentLine, nextLine).forEach { tv ->
             container.addView(
                 tv,
                 LinearLayout
                     .LayoutParams(
-                        dp(BASE_LINE_WIDTH_DP),
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                     ).apply {
                         topMargin = dp(2f)
                         bottomMargin = dp(2f)
                     },
             )
+        }
+
+        // 句子长短不同，窗口宽度会跟着变；宽度一变就把左边界补一半，视觉上以原中心为轴伸缩，
+        // 否则长句会整体往右长、短句往左缩。
+        container.addOnLayoutChangeListener { v, left, _, right, _, _, _, oldRight, _ ->
+            val width = right - left
+            if (width <= 0 || width == lastLaidOutWidth) return@addOnLayoutChangeListener
+            val previous = lastLaidOutWidth
+            lastLaidOutWidth = width
+            if (previous <= 0) return@addOnLayoutChangeListener
+            val lp = params ?: return@addOnLayoutChangeListener
+            // 以中心为轴伸缩，再夹回屏幕内：贴在边上的歌词变长时不会顶出屏幕
+            val screenWidth = resources.displayMetrics.widthPixels
+            val target = lp.x + (previous - width) / 2
+            lp.x = target.coerceIn(0, (screenWidth - width).coerceAtLeast(0))
+            runCatching { wm().updateViewLayout(v, lp) }
         }
 
         attachDrag(container)
@@ -234,36 +251,15 @@ class FloatingLyricsService : Service() {
         prevLine.textSize = BASE_SIDE_TEXT_SP * scale
         currentLine.textSize = BASE_CURRENT_TEXT_SP * scale
         nextLine.textSize = BASE_SIDE_TEXT_SP * scale
-        // 200% 时行宽两倍于基准，窄屏会顶出屏幕：按屏宽收口，宁可截断也不让窗口跑到屏幕外
-        val sidePadding = dp(LINE_SIDE_PADDING_DP * 2) // 容器左右 padding 之和
-        val limit = resources.displayMetrics.widthPixels - dp(24f)
-        val width = dp(BASE_LINE_WIDTH_DP * scale).coerceAtMost(limit - sidePadding).coerceAtLeast(dp(120f))
+        // 行宽不再写死：上限放到屏幕宽（减左右内边距），下限保留基准行宽，短句不会缩成一小条。
+        // 宽度由内容决定，TextView 只在超过 maxWidth 时才换行。
+        val maxWidth = (resources.displayMetrics.widthPixels - dp(LINE_SIDE_PADDING_DP * 2)).coerceAtLeast(dp(120f))
+        val minWidth = dp(BASE_LINE_WIDTH_DP * scale).coerceAtMost(maxWidth)
         listOf(prevLine, currentLine, nextLine).forEach { tv ->
-            (tv.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
-                if (lp.width != width) {
-                    lp.width = width
-                    tv.layoutParams = lp
-                }
-            }
+            if (tv.minWidth != minWidth) tv.minWidth = minWidth
+            if (tv.maxWidth != maxWidth) tv.maxWidth = maxWidth
         }
-        keepHorizontalCenter(view, width + sidePadding)
         applyShadow()
-    }
-
-    /**
-     * 字号变大 / 变小时窗口宽度跟着变，保持中心点不动，否则会出现「调大字号歌词整体往左跑」。
-     * 第一次应用（还没量过宽度）不做位移，沿用保存的位置。
-     */
-    private fun keepHorizontalCenter(
-        view: View,
-        windowWidthPx: Int,
-    ) {
-        val lp = params ?: return
-        val previous = lastWindowWidthPx
-        lastWindowWidthPx = windowWidthPx
-        if (previous <= 0 || previous == windowWidthPx) return
-        lp.x += (previous - windowWidthPx) / 2
-        runCatching { wm().updateViewLayout(view, lp) }
     }
 
     /**
