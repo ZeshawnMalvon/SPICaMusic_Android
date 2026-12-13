@@ -144,9 +144,9 @@ class FloatingLyricsService : Service() {
                     )
             }
 
-        prevLine = makeLine(Color.argb(170, 255, 255, 255), false)
-        currentLine = makeLine(Color.WHITE, true)
-        nextLine = makeLine(Color.argb(170, 255, 255, 255), false)
+        prevLine = makeLine(Color.argb(170, 255, 255, 255), false, PREV_NEXT_MAX_LINES)
+        currentLine = makeLine(Color.WHITE, true, CURRENT_MAX_LINES)
+        nextLine = makeLine(Color.argb(170, 255, 255, 255), false, PREV_NEXT_MAX_LINES)
 
         // 三行等宽居中；整个容器宽度由行宽撑开，字号变化时由 applyAppearance 同步调整
         listOf(prevLine, currentLine, nextLine).forEach { tv ->
@@ -167,16 +167,21 @@ class FloatingLyricsService : Service() {
         return container
     }
 
+    /**
+     * 一行歌词。行宽内放不下就**换行**，不截断也不加省略号 —— 之前单行 + TruncateAt.END
+     * 会把长句尾巴变成「…」，桌面歌词看不出完整意思。当前句多给一行，尽量整句露出。
+     */
     private fun makeLine(
         color: Int,
         bold: Boolean,
+        maxLines: Int,
     ): TextView =
         TextView(this).apply {
             setTextColor(color)
             gravity = Gravity.CENTER
-            maxLines = 1
-            isSingleLine = true
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            this.maxLines = maxLines
+            ellipsize = null
+            setLineSpacing(0f, 1.08f)
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             // 阴影不在这里写死：由 applyAppearance() 按用户设置统一刷（无背景时靠它保证浅色壁纸上仍能看清）
         }
@@ -491,6 +496,10 @@ class FloatingLyricsService : Service() {
         private const val BASE_CURRENT_TEXT_SP = 21f
         private const val BASE_LINE_WIDTH_DP = 260f
         private const val LINE_SIDE_PADDING_DP = 18f
+
+        /** 换行上限：当前句多给一行，上下句两句够用；超出部分直接裁掉，不留省略号。 */
+        private const val CURRENT_MAX_LINES = 3
+        private const val PREV_NEXT_MAX_LINES = 2
 
         /** 阴影上限：深度 100% 时的模糊半径（dp）与下沉比例；默认值与设置页保持一致。 */
         private const val SHADOW_MAX_RADIUS_DP = 8f
