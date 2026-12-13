@@ -17,6 +17,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -80,6 +83,9 @@ class FloatingLyricsService : Service() {
 
     /** 上一次算出的行索引，用于跳过无效更新。 */
     private var lastIndex = Int.MIN_VALUE
+
+    /** 上一次画逐字高亮的播放位置；相同就跳过，暂停时不白刷。 */
+    private var lastPaintedTime = Long.MIN_VALUE
 
     private var mediaJob: Job? = null
 
@@ -400,7 +406,7 @@ class FloatingLyricsService : Service() {
             }
     }
 
-    /** 每 200ms 更新一次当前行；只在行索引变化时改 TextView，避免逐帧重绘。 */
+    /** 每 100ms 跑一次：换行时切文本，句内更新逐字高亮。 */
     private val tick =
         object : Runnable {
             override fun run() {
@@ -416,19 +422,66 @@ class FloatingLyricsService : Service() {
             showPlaceholder()
             return
         }
+        val time = player.currentPosition + offsetMs
         val index =
             if (!synced) {
                 0
             } else {
-                val t = player.currentPosition + offsetMs
-                val i = items.findPlayingIndex(t)
+                val i = items.findPlayingIndex(time)
                 if (i == Int.MAX_VALUE) 0 else i
             }
-        if (index == lastIndex) return
-        lastIndex = index
-        swapLine(prevLine, lineText(items.getOrNull(index - 1)), PREV_NEXT_RISE_DP, SIDE_ANIM_MS)
-        swapLine(currentLine, lineText(items.getOrNull(index)), CURRENT_RISE_DP, CURRENT_ANIM_MS)
-        swapLine(nextLine, lineText(items.getOrNull(index + 1)), PREV_NEXT_RISE_DP, SIDE_ANIM_MS)
+        if (index != lastIndex) {
+            lastIndex = index
+            swapLine(prevLine, lineText(items.getOrNull(index - 1)), PREV_NEXT_RISE_DP, SIDE_ANIM_MS)
+            swapLine(currentLine, lineText(items.getOrNull(index)), CURRENT_RISE_DP, CURRENT_ANIM_MS)
+            swapLine(nextLine, lineText(items.getOrNull(index + 1)), PREV_NEXT_RISE_DP, SIDE_ANIM_MS)
+        }
+        // 逐字只认「当前句」；上下句保持整句，避免整块都在闪
+        if (synced) paintWordProgress(currentLine, items.getOrNull(index), time)
+    }
+
+    /**
+     * 逐字高亮：当前句每个字按时间插值成「未唱半透明 → 已唱纯白」。
+     *
+     * 纯 View 没有 Compose 的 AnnotatedString，用 SpannableString + ForegroundColorSpan 实现。
+     * 每个 tick 重建一次（一句几十个 span，开销可忽略）；words 拼出来的文本和整句文本不一致时
+     * 直接跳过，避免高亮错位——那种情况说明句子里还有未定时的补充文本。
+     */
+    private fun paintWordProgress(
+        tv: TextView,
+        item: LyricItem?,
+        time: Long,
+    ) {
+        if (item !is LyricItem.WordsLyric) return
+        // 暂停 / 缓冲区没动时 time 不变，没必要每 tick 重建一遍 span
+        if (time == lastPaintedTime) return
+        val words = item.words
+        if (words.isEmpty()) return
+        val joined = words.joinToString(separator = "") { it.content }
+        if (joined.isEmpty() || joined != item.getSentenceContent()) return
+        lastPaintedTime = time
+        val spannable = SpannableString(joined)
+        var offset = 0
+        words.forEach { word ->
+            val length = word.content.length
+            if (length > 0) {
+                val progress =
+                    when {
+                        time <= word.startTime -> 0f
+                        time >= word.endTime -> 1f
+                        else -> (time - word.startTime).toFloat() / (word.endTime - word.startTime).coerceAtLeast(1L).toFloat()
+                    }
+                val alpha = (WORD_UNSUNG_ALPHA + (1f - WORD_UNSUNG_ALPHA) * progress) * 255f
+                spannable.setSpan(
+                    ForegroundColorSpan(Color.argb(alpha.roundToInt(), 255, 255, 255)),
+                    offset,
+                    offset + length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                offset += length
+            }
+        }
+        tv.setText(spannable)
     }
 
     /**
@@ -525,7 +578,9 @@ class FloatingLyricsService : Service() {
     companion object {
         private const val CHANNEL = "floating_lyrics"
         private const val NOTIFICATION_ID = 2401
-        private const val TICK_MS = 200L
+
+        /** 100ms：逐字高亮要跟得上唱，200ms 会一顿一顿。 */
+        private const val TICK_MS = 100L
         private const val PREFS = "floating_lyrics_pos"
         private const val KEY_X = "x"
         private const val KEY_Y = "y"
@@ -554,6 +609,9 @@ class FloatingLyricsService : Service() {
         private const val PREV_NEXT_RISE_DP = 6f
         private const val CURRENT_ANIM_MS = 200L
         private const val SIDE_ANIM_MS = 150L
+
+        /** 逐字：还没唱到的字不透明度（1.0 = 纯白，已唱）。 */
+        private const val WORD_UNSUNG_ALPHA = 0.42f
 
         /** 供设置页调用：启动 / 停止悬浮歌词。 */
         fun start(context: Context) {
