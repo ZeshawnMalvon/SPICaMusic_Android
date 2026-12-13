@@ -43,6 +43,7 @@ import me.spica27.spicamusic.feature.settings.domain.SettingsUseCases
 import me.spica27.spicamusic.ui.player.LyricsViewModel
 import org.koin.android.ext.android.inject
 import timber.log.Timber
+import kotlin.math.roundToInt
 
 /**
  * 桌面歌词：把当前曲目歌词以悬浮窗浮在系统桌面上，可拖动。
@@ -80,9 +81,14 @@ class FloatingLyricsService : Service() {
 
     private var mediaJob: Job? = null
 
-    /** 外观偏好：背景底开关、字号缩放（1.0 = 100%）。由设置页写入，服务实时跟随。 */
+    /** 外观偏好：背景底开关、字号缩放（1.0 = 100%）、阴影深度/浓度（0~1）。由设置页写入，服务实时跟随。 */
     private var bgEnabled = true
     private var fontScale = 1f
+    private var shadowDepth = DEFAULT_SHADOW_DEPTH
+    private var shadowAlpha = DEFAULT_SHADOW_ALPHA
+
+    /** 上一次应用的窗口总宽（px），行宽变化时用它把窗口拉回原来的中心点。 */
+    private var lastWindowWidthPx = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -129,7 +135,7 @@ class FloatingLyricsService : Service() {
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(18f), dp(12f), dp(18f), dp(12f))
+                setPadding(dp(LINE_SIDE_PADDING_DP), dp(12f), dp(LINE_SIDE_PADDING_DP), dp(12f))
                 // 左右透明区域点击穿透；只有歌词本体接收拖动
                 layoutParams =
                     LinearLayout.LayoutParams(
@@ -172,8 +178,7 @@ class FloatingLyricsService : Service() {
             isSingleLine = true
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            // 无背景时靠阴影保证在浅色壁纸上仍能看清
-            setShadowLayer(4f, 0f, 0f, Color.argb(180, 0, 0, 0))
+            // 阴影不在这里写死：由 applyAppearance() 按用户设置统一刷（无背景时靠它保证浅色壁纸上仍能看清）
         }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
@@ -198,6 +203,22 @@ class FloatingLyricsService : Service() {
                     applyAppearance()
                 }
         }
+        scope.launch {
+            settings
+                .getFloat(SettingsUseCases.Keys.FLOATING_LYRICS_SHADOW_DEPTH, DEFAULT_SHADOW_DEPTH)
+                .collect {
+                    shadowDepth = it
+                    applyAppearance()
+                }
+        }
+        scope.launch {
+            settings
+                .getFloat(SettingsUseCases.Keys.FLOATING_LYRICS_SHADOW_ALPHA, DEFAULT_SHADOW_ALPHA)
+                .collect {
+                    shadowAlpha = it
+                    applyAppearance()
+                }
+        }
     }
 
     /** 把当前外观一次性应用到已挂载的 View，不重建窗口、不打断拖动。 */
@@ -208,7 +229,10 @@ class FloatingLyricsService : Service() {
         prevLine.textSize = BASE_SIDE_TEXT_SP * scale
         currentLine.textSize = BASE_CURRENT_TEXT_SP * scale
         nextLine.textSize = BASE_SIDE_TEXT_SP * scale
-        val width = dp(BASE_LINE_WIDTH_DP * scale)
+        // 200% 时行宽两倍于基准，窄屏会顶出屏幕：按屏宽收口，宁可截断也不让窗口跑到屏幕外
+        val sidePadding = dp(LINE_SIDE_PADDING_DP * 2) // 容器左右 padding 之和
+        val limit = resources.displayMetrics.widthPixels - dp(24f)
+        val width = dp(BASE_LINE_WIDTH_DP * scale).coerceAtMost(limit - sidePadding).coerceAtLeast(dp(120f))
         listOf(prevLine, currentLine, nextLine).forEach { tv ->
             (tv.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
                 if (lp.width != width) {
@@ -216,6 +240,40 @@ class FloatingLyricsService : Service() {
                     tv.layoutParams = lp
                 }
             }
+        }
+        keepHorizontalCenter(view, width + sidePadding)
+        applyShadow()
+    }
+
+    /**
+     * 字号变大 / 变小时窗口宽度跟着变，保持中心点不动，否则会出现「调大字号歌词整体往左跑」。
+     * 第一次应用（还没量过宽度）不做位移，沿用保存的位置。
+     */
+    private fun keepHorizontalCenter(
+        view: View,
+        windowWidthPx: Int,
+    ) {
+        val lp = params ?: return
+        val previous = lastWindowWidthPx
+        lastWindowWidthPx = windowWidthPx
+        if (previous <= 0 || previous == windowWidthPx) return
+        lp.x += (previous - windowWidthPx) / 2
+        runCatching { wm().updateViewLayout(view, lp) }
+    }
+
+    /**
+     * 文字阴影：深度换算模糊半径（0 即彻底关掉，Android 对 radius<=0 不绘制阴影），
+     * 浓度换算 alpha。半径越大小幅下沉越多，否则只是一圈发光描边，压在浅色壁纸上反而糊。
+     */
+    private fun applyShadow() {
+        val radius = dp(SHADOW_MAX_RADIUS_DP * shadowDepth.coerceIn(0f, 1f)).toFloat()
+        val alpha = (shadowAlpha.coerceIn(0f, 1f) * 255f).roundToInt()
+        val color = Color.argb(alpha, 0, 0, 0)
+        val dy = radius * SHADOW_DROP_RATIO
+        listOf(prevLine, currentLine, nextLine).forEach { tv ->
+            tv.setShadowLayer(radius, 0f, dy, color)
+            // 部分机型改阴影参数后要重绘才生效
+            tv.invalidate()
         }
     }
 
@@ -432,6 +490,13 @@ class FloatingLyricsService : Service() {
         private const val BASE_SIDE_TEXT_SP = 15f
         private const val BASE_CURRENT_TEXT_SP = 21f
         private const val BASE_LINE_WIDTH_DP = 260f
+        private const val LINE_SIDE_PADDING_DP = 18f
+
+        /** 阴影上限：深度 100% 时的模糊半径（dp）与下沉比例；默认值与设置页保持一致。 */
+        private const val SHADOW_MAX_RADIUS_DP = 8f
+        private const val SHADOW_DROP_RATIO = 0.3f
+        private const val DEFAULT_SHADOW_DEPTH = 0.35f
+        private const val DEFAULT_SHADOW_ALPHA = 0.7f
 
         /** 供设置页调用：启动 / 停止悬浮歌词。 */
         fun start(context: Context) {

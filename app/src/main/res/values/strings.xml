@@ -987,4 +987,8 @@
   <string name="settings_floating_lyrics_font_smaller">Smaller than default</string>
   <string name="settings_floating_lyrics_font_normal">Default size</string>
   <string name="settings_floating_lyrics_font_larger">Larger than default</string>
+  <string name="settings_floating_lyrics_shadow_depth_title">Desktop lyrics shadow depth</string>
+  <string name="settings_floating_lyrics_shadow_depth_subtitle">Wider shadow as it grows; 0% turns the shadow off</string>
+  <string name="settings_floating_lyrics_shadow_alpha_title">Desktop lyrics shadow opacity</string>
+  <string name="settings_floating_lyrics_shadow_alpha_subtitle">How dark the shadow is; higher reads better on light wallpapers</string>
 </resources>

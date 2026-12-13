@@ -75,6 +75,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -83,6 +84,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -133,6 +135,7 @@ import me.spica27.spicamusic.ui.theme.entrance
 import me.spica27.spicamusic.ui.widget.clickHighlight
 import me.spica27.spicamusic.ui.widget.rememberIOSOverScrollEffect
 import org.koin.compose.viewmodel.koinViewModel
+import kotlin.math.roundToInt
 
 /**
  * 设置页
@@ -159,6 +162,8 @@ fun SettingsScreen(
     val floatingLyricsEnabled by viewModel.floatingLyricsEnabled.collectAsStateWithLifecycle()
     val floatingLyricsBgEnabled by viewModel.floatingLyricsBgEnabled.collectAsStateWithLifecycle()
     val floatingLyricsFontScale by viewModel.floatingLyricsFontScale.collectAsStateWithLifecycle()
+    val floatingLyricsShadowDepth by viewModel.floatingLyricsShadowDepth.collectAsStateWithLifecycle()
+    val floatingLyricsShadowAlpha by viewModel.floatingLyricsShadowAlpha.collectAsStateWithLifecycle()
     val playbackSpeed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
     val resumeOnStart by viewModel.resumeOnStart.collectAsStateWithLifecycle()
     val backgroundValue by viewModel.dynamicSpectrumBackground.collectAsStateWithLifecycle()
@@ -428,17 +433,38 @@ fun SettingsScreen(
                             onCheckedChange = viewModel::setFloatingLyricsBgEnabled,
                         )
                         SettingsItemDivider()
-                        val fontOptions = rememberFloatingLyricsFontOptions()
-                        InlineSelectRow(
-                            rowKey = "floating_lyrics_font_scale",
+                        SliderRow(
                             title = stringResource(R.string.settings_floating_lyrics_font_title),
                             summary = stringResource(R.string.settings_floating_lyrics_font_subtitle),
                             icon = Icons.Default.Tune,
-                            options = fontOptions,
-                            currentValue = floatingLyricsFontScale.toString(),
-                            expandedKey = expandedRowKey,
-                            onExpandChange = { expandedRowKey = it },
-                            onValueChange = { viewModel.setFloatingLyricsFontScale(it.toFloat()) },
+                            value = floatingLyricsFontScale,
+                            valueRange = 0.6f..2f,
+                            // 5% 一档：拖动顺滑又不会每帧都写 DataStore
+                            steps = 27,
+                            valueLabel = { "${(it * 100).roundToInt()}%" },
+                            onValueChange = viewModel::setFloatingLyricsFontScale,
+                        )
+                        SettingsItemDivider()
+                        SliderRow(
+                            title = stringResource(R.string.settings_floating_lyrics_shadow_depth_title),
+                            summary = stringResource(R.string.settings_floating_lyrics_shadow_depth_subtitle),
+                            icon = Icons.Default.Layers,
+                            value = floatingLyricsShadowDepth,
+                            valueRange = 0f..1f,
+                            steps = 9,
+                            valueLabel = { "${(it * 100).roundToInt()}%" },
+                            onValueChange = viewModel::setFloatingLyricsShadowDepth,
+                        )
+                        SettingsItemDivider()
+                        SliderRow(
+                            title = stringResource(R.string.settings_floating_lyrics_shadow_alpha_title),
+                            summary = stringResource(R.string.settings_floating_lyrics_shadow_alpha_subtitle),
+                            icon = Icons.Default.BlurOn,
+                            value = floatingLyricsShadowAlpha,
+                            valueRange = 0f..1f,
+                            steps = 9,
+                            valueLabel = { "${(it * 100).roundToInt()}%" },
+                            onValueChange = viewModel::setFloatingLyricsShadowAlpha,
                         )
                     }
                     SettingsItemDivider()
@@ -1142,28 +1168,67 @@ private fun rememberColorStyleOptions(): ImmutableList<SettingsOption> {
     }
 }
 
-/** 桌面歌词字号档位：值是缩放比例（float 以字符串持久化），标签直接显示百分比。 */
+/**
+ * 滑杆行：标题 / 摘要 + 当前百分比 + 一条 Slider。
+ *
+ * 拖动用本地 [draft] 渲染，保证滑杆与手指严格跟手；外部值（DataStore 回填）只在用户
+ * 还没动过时同步一次。写回值走离散档位（[steps]），Material3 的 Slider 只在跨档时才回调，
+ * 一次拖动最多几十次写入，不会把 DataStore 写爆，同时悬浮窗能实时预览。
+ */
 @Composable
-private fun rememberFloatingLyricsFontOptions(): ImmutableList<SettingsOption> {
-    val normal = stringResource(R.string.settings_floating_lyrics_font_normal)
-    val smaller = stringResource(R.string.settings_floating_lyrics_font_smaller)
-    val larger = stringResource(R.string.settings_floating_lyrics_font_larger)
-    return remember(normal, smaller, larger) {
-        ImmutableList.copyOf(
-            listOf("0.8", "0.9", "1.0", "1.1", "1.2", "1.3", "1.5").map { value ->
-                val scale = value.toFloat()
-                SettingsOption(
-                    value = value,
-                    label = "${(scale * 100).toInt()}%",
-                    description =
-                        when {
-                            scale == 1f -> normal
-                            scale < 1f -> smaller
-                            else -> larger
-                        },
-                    icon = Icons.Default.Tune,
+private fun SliderRow(
+    title: String,
+    summary: String,
+    icon: ImageVector,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    valueLabel: (Float) -> String,
+    onValueChange: (Float) -> Unit,
+) {
+    var draft by remember { mutableFloatStateOf(value) }
+    var touched by remember { mutableStateOf(false) }
+    LaunchedEffect(value) {
+        if (!touched) draft = value
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SettingsRowFrame(icon = icon, highlighted = false, onClick = {}) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = valueLabel(draft),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Slider(
+            value = draft,
+            onValueChange = {
+                touched = true
+                draft = it
+                onValueChange(it)
             },
+            valueRange = valueRange,
+            steps = steps,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = SettingsRowContentInset, end = Spacing.Large),
         )
     }
 }

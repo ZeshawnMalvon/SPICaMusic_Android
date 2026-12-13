@@ -987,4 +987,8 @@
   <string name="settings_floating_lyrics_font_smaller">比默认更小</string>
   <string name="settings_floating_lyrics_font_normal">默认大小</string>
   <string name="settings_floating_lyrics_font_larger">比默认更大</string>
+  <string name="settings_floating_lyrics_shadow_depth_title">桌面歌词阴影深度</string>
+  <string name="settings_floating_lyrics_shadow_depth_subtitle">越大阴影越散越沉，0% 关闭阴影</string>
+  <string name="settings_floating_lyrics_shadow_alpha_title">桌面歌词阴影浓度</string>
+  <string name="settings_floating_lyrics_shadow_alpha_subtitle">阴影的不透明度，越高在浅色壁纸上越清晰</string>
 </resources>

@@ -25,9 +25,13 @@ class PreferencesManager(
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val FLOATING_LYRICS_ENABLED = booleanPreferencesKey("floating_lyrics_enabled")
 
-        // 桌面歌词外观：背景底是否显示、字号缩放（1.0 = 100%，float 以字符串存储）
+        // 桌面歌词外观：背景底是否显示、字号缩放（0.6~2.0，1.0 = 100%，float 以字符串存储）
         val FLOATING_LYRICS_BG_ENABLED = booleanPreferencesKey("floating_lyrics_bg_enabled")
         val FLOATING_LYRICS_FONT_SCALE = stringPreferencesKey("floating_lyrics_font_scale")
+
+        // 桌面歌词文字阴影：深度（0~1，映射模糊半径与下沉量）与浓度（0~1，映射 alpha）
+        val FLOATING_LYRICS_SHADOW_DEPTH = stringPreferencesKey("floating_lyrics_shadow_depth")
+        val FLOATING_LYRICS_SHADOW_ALPHA = stringPreferencesKey("floating_lyrics_shadow_alpha")
         val DYNAMIC_SPECTRUM_BACKGROUND = stringPreferencesKey("dynamic_spectrum_background")
         val DYNAMIC_COVER_TYPE = stringPreferencesKey("dynamic_cover_type")
         val PROGRESS_BAR_STYLE = stringPreferencesKey("progress_bar_style")

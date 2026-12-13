@@ -123,7 +123,31 @@ class SettingsViewModel(
 
     fun setFloatingLyricsFontScale(scale: Float) {
         viewModelScope.launch {
-            settingsUseCases.setFloat(SettingsUseCases.Keys.FLOATING_LYRICS_FONT_SCALE, scale)
+            settingsUseCases.setFloat(SettingsUseCases.Keys.FLOATING_LYRICS_FONT_SCALE, scale.coerceIn(0.6f, 2f))
+        }
+    }
+
+    // 阴影深度 / 浓度都是 0~1 的比例：深度换算模糊半径与下沉量，浓度换算 alpha。
+    // 与字号一样由服务实时应用，不重启悬浮窗。默认对应此前写死的「4px 黑边、约 70% 浓度」。
+    val floatingLyricsShadowDepth =
+        settingsUseCases
+            .getFloat(SettingsUseCases.Keys.FLOATING_LYRICS_SHADOW_DEPTH, DEFAULT_SHADOW_DEPTH)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_SHADOW_DEPTH)
+
+    fun setFloatingLyricsShadowDepth(depth: Float) {
+        viewModelScope.launch {
+            settingsUseCases.setFloat(SettingsUseCases.Keys.FLOATING_LYRICS_SHADOW_DEPTH, depth.coerceIn(0f, 1f))
+        }
+    }
+
+    val floatingLyricsShadowAlpha =
+        settingsUseCases
+            .getFloat(SettingsUseCases.Keys.FLOATING_LYRICS_SHADOW_ALPHA, DEFAULT_SHADOW_ALPHA)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, DEFAULT_SHADOW_ALPHA)
+
+    fun setFloatingLyricsShadowAlpha(alpha: Float) {
+        viewModelScope.launch {
+            settingsUseCases.setFloat(SettingsUseCases.Keys.FLOATING_LYRICS_SHADOW_ALPHA, alpha.coerceIn(0f, 1f))
         }
     }
 
@@ -185,5 +209,11 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsUseCases.setString(SettingsUseCases.Keys.PROGRESS_BAR_STYLE, value)
         }
+    }
+
+    companion object {
+        /** 阴影默认值：与 FloatingLyricsService 的兜底一致，保证设置页显示与实际渲染同源。 */
+        const val DEFAULT_SHADOW_DEPTH = 0.35f
+        const val DEFAULT_SHADOW_ALPHA = 0.7f
     }
 }
