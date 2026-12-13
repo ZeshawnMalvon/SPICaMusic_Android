@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -16,17 +17,17 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,7 @@ import me.spica27.spicamusic.feature.settings.domain.SettingsUseCases
 import me.spica27.spicamusic.ui.player.LyricsViewModel
 import org.koin.android.ext.android.inject
 import timber.log.Timber
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -87,6 +89,22 @@ class FloatingLyricsService : Service() {
     /** 上一次画逐字高亮的播放位置；相同就跳过，暂停时不白刷。 */
     private var lastPaintedTime = Long.MIN_VALUE
 
+    /**
+     * 播放位置的外推锚点。
+     *
+     * `player.currentPosition` 底层是 MediaController 的跨进程同步调用，每帧去问一次
+     * 会把主线程拖死（悬浮窗掉帧的主因之一）。所以每 [POSITION_SAMPLE_MS] 采一次真值，
+     * 帧内按经过时间自己往前推；ExoPlayer 的位置本来就来自系统时钟，推进误差在一帧量级。
+     */
+    private var anchorPositionMs = 0L
+    private var anchorElapsedMs = 0L
+    private var lastSampleElapsedMs = 0L
+    private var playingNow = false
+    private var speedNow = 1f
+
+    /** 逐字高亮的解析缓存：同一条歌词不重复拼字符串、不重复算偏移。 */
+    private var wordCache: WordCache? = null
+
     private var mediaJob: Job? = null
 
     /** 外观偏好：背景底开关、字号缩放（1.0 = 100%）、阴影深度/浓度（0~1）。由设置页写入，服务实时跟随。 */
@@ -97,6 +115,9 @@ class FloatingLyricsService : Service() {
 
     /** 上一次布局出来的窗口宽度（px），宽度变化时用它把窗口拉回原来的中心点。 */
     private var lastLaidOutWidth = 0
+
+    /** 「暂无歌词」占位文案：每帧都要比较一次内容，别反复查资源。 */
+    private val idleText: String by lazy { getString(R.string.floating_lyrics_idle) }
 
     override fun onCreate() {
         super.onCreate()
@@ -202,16 +223,16 @@ class FloatingLyricsService : Service() {
         maxLines: Int,
     ): LyricsLineView =
         LyricsLineView(this).apply {
-            setTextColor(color)
-            gravity = Gravity.CENTER
-            this.maxLines = maxLines
-            ellipsize = null
-            setLineSpacing(0f, 1.08f)
-            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            lineColor = color
+            this.bold = bold
+            maxLineCount = maxLines
+            textSizePx = sp(BASE_SIDE_TEXT_SP)
             // 阴影不在这里写死：由 applyShadow() 按用户设置统一刷（无背景时靠它保证浅色壁纸上仍能看清）
         }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun sp(v: Float): Float = v * resources.displayMetrics.scaledDensity
 
     // ── 外观 ──────────────────────────────────────────────────────────
 
@@ -256,16 +277,16 @@ class FloatingLyricsService : Service() {
         val view = rootView ?: return
         view.background = if (bgEnabled) backgroundDrawable() else null
         val scale = fontScale.coerceIn(0.6f, 2f)
-        prevLine.textSize = BASE_SIDE_TEXT_SP * scale
-        currentLine.textSize = BASE_CURRENT_TEXT_SP * scale
-        nextLine.textSize = BASE_SIDE_TEXT_SP * scale
+        currentLine.textSizePx = sp(BASE_CURRENT_TEXT_SP * scale)
+        prevLine.textSizePx = sp(BASE_SIDE_TEXT_SP * scale)
+        nextLine.textSizePx = sp(BASE_SIDE_TEXT_SP * scale)
         // 行宽不再写死：上限放到屏幕宽（减左右内边距），下限保留基准行宽，短句不会缩成一小条。
         // 宽度由内容决定，TextView 只在超过 maxWidth 时才换行。
         val maxWidth = (resources.displayMetrics.widthPixels - dp(LINE_SIDE_PADDING_DP * 2)).coerceAtLeast(dp(120f))
         val minWidth = dp(BASE_LINE_WIDTH_DP * scale).coerceAtMost(maxWidth)
         listOf(prevLine, currentLine, nextLine).forEach { tv ->
-            if (tv.minWidth != minWidth) tv.minWidth = minWidth
-            if (tv.maxWidth != maxWidth) tv.maxWidth = maxWidth
+            if (tv.minWidthPx != minWidth) tv.minWidthPx = minWidth
+            if (tv.maxWidthPx != maxWidth) tv.maxWidthPx = maxWidth
         }
         applyShadow()
     }
@@ -382,6 +403,9 @@ class FloatingLyricsService : Service() {
                     .distinctUntilChanged()
                     .collect { id ->
                         lastIndex = Int.MIN_VALUE
+                        wordCache = null
+                        lastPaintedTime = Long.MIN_VALUE
+                        resetAnchor()
                         if (id == 0L) {
                             lyrics = null
                             withContext(Dispatchers.Main) { showPlaceholder() }
@@ -401,28 +425,66 @@ class FloatingLyricsService : Service() {
                         offsetMs = cached.delay
                         synced = parsed.isSynced
                         lyrics = parsed
+                        // 新曲目：丢掉旧曲的外推锚点，避免第一句按上一首的进度算
+                        resetAnchor()
                         withContext(Dispatchers.Main) { showPlaceholder() }
                     }
             }
+        scope.launch {
+            player.isPlaying.collect { playingNow = it }
+        }
+        scope.launch {
+            player.playbackSpeed.collect { speedNow = it.coerceIn(0.25f, 4f) }
+        }
     }
 
-    /** 每 100ms 跑一次：换行时切文本，句内更新逐字高亮。 */
+    /** 丢掉外推锚点；下一次 [currentLyricTime] 会重新取真值。 */
+    private fun resetAnchor() {
+        lastSampleElapsedMs = 0L
+        anchorElapsedMs = 0L
+    }
+
+    /**
+     * 当前应该用于对齐歌词的时间（含用户偏移）。
+     *
+     * 真值每 [POSITION_SAMPLE_MS] 采一次，中间按经过时间外推：逐字高亮要 60fps，
+     * 但播放器的位置读一次是一次跨进程同步调用，只能这样折中。暂停时不推进。
+     */
+    private fun currentLyricTime(): Long {
+        val now = SystemClock.elapsedRealtime()
+        if (lastSampleElapsedMs == 0L || now - lastSampleElapsedMs >= POSITION_SAMPLE_MS) {
+            lastSampleElapsedMs = now
+            anchorElapsedMs = now
+            anchorPositionMs = player.currentPosition
+            return anchorPositionMs + offsetMs
+        }
+        if (!playingNow) return anchorPositionMs + offsetMs
+        val delta = ((now - anchorElapsedMs) * speedNow).toLong()
+        return anchorPositionMs + delta + offsetMs
+    }
+
+    /**
+     * 逐字歌词在唱的时候按帧跑（[FRAME_MS]），其余时候按 [TICK_MS] 慢跑。
+     *
+     * 普通 LRC 只需要在换行时动一次，按帧轮询纯属浪费电；逐字要跟得上唱才需要帧率。
+     */
     private val tick =
         object : Runnable {
             override fun run() {
-                updateLines()
-                mainHandler.postDelayed(this, TICK_MS)
+                val perFrame = updateLines()
+                mainHandler.postDelayed(this, if (perFrame) FRAME_MS else TICK_MS)
             }
         }
 
-    private fun updateLines() {
+    /** @return true 表示当前句是逐字歌词，下一轮要用帧间隔继续跑。 */
+    private fun updateLines(): Boolean {
         val data = lyrics
         val items = data?.items
         if (items.isNullOrEmpty()) {
             showPlaceholder()
-            return
+            return false
         }
-        val time = player.currentPosition + offsetMs
+        val time = currentLyricTime()
         val index =
             if (!synced) {
                 0
@@ -432,56 +494,85 @@ class FloatingLyricsService : Service() {
             }
         if (index != lastIndex) {
             lastIndex = index
+            lastPaintedTime = Long.MIN_VALUE
             swapLine(prevLine, lineText(items.getOrNull(index - 1)), PREV_NEXT_RISE_DP, SIDE_ANIM_MS)
             swapLine(currentLine, lineText(items.getOrNull(index)), CURRENT_RISE_DP, CURRENT_ANIM_MS)
             swapLine(nextLine, lineText(items.getOrNull(index + 1)), PREV_NEXT_RISE_DP, SIDE_ANIM_MS)
         }
         // 逐字只认「当前句」；上下句保持整句，避免整块都在闪
-        if (synced) paintWordProgress(currentLine, items.getOrNull(index), time)
+        if (!synced) {
+            currentLine.clearHighlight()
+            return false
+        }
+        return paintWordProgress(currentLine, items.getOrNull(index), time)
     }
 
     /**
      * 逐字高亮：当前句每个字按时间插值成「未唱半透明 → 已唱纯白」。
      *
-     * 纯 View 没有 Compose 的 AnnotatedString，用 SpannableString + ForegroundColorSpan 实现。
-     * 每个 tick 重建一次（一句几十个 span，开销可忽略）；words 拼出来的文本和整句文本不一致时
-     * 直接跳过，避免高亮错位——那种情况说明句子里还有未定时的补充文本。
+     * **不走 setText**：以前每 100ms 塞一个 SpannableString 进去，TextView 每次都要
+     * 重新测量排版，直接把帧率压到个位数。现在只更新每字符的 alpha 数组再 invalidate，
+     * 由 [LyricsLineView] 自己按行分段 drawText，排版结果全程复用。
+     *
+     * @return true 表示这一句支持逐字，需要继续按帧刷新。
      */
     private fun paintWordProgress(
-        tv: TextView,
+        tv: LyricsLineView,
         item: LyricItem?,
         time: Long,
-    ) {
-        if (item !is LyricItem.WordsLyric) return
-        // 暂停 / 缓冲区没动时 time 不变，没必要每 tick 重建一遍 span
-        if (time == lastPaintedTime) return
-        val words = item.words
-        if (words.isEmpty()) return
-        val joined = words.joinToString(separator = "") { it.content }
-        if (joined.isEmpty() || joined != item.getSentenceContent()) return
-        lastPaintedTime = time
-        val spannable = SpannableString(joined)
-        var offset = 0
-        words.forEach { word ->
-            val length = word.content.length
-            if (length > 0) {
-                val progress =
-                    when {
-                        time <= word.startTime -> 0f
-                        time >= word.endTime -> 1f
-                        else -> (time - word.startTime).toFloat() / (word.endTime - word.startTime).coerceAtLeast(1L).toFloat()
-                    }
-                val alpha = (WORD_UNSUNG_ALPHA + (1f - WORD_UNSUNG_ALPHA) * progress) * 255f
-                spannable.setSpan(
-                    ForegroundColorSpan(Color.argb(alpha.roundToInt(), 255, 255, 255)),
-                    offset,
-                    offset + length,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
-                offset += length
-            }
+    ): Boolean {
+        if (item !is LyricItem.WordsLyric) {
+            tv.clearHighlight()
+            return false
         }
-        tv.setText(spannable)
+        val cache = wordCache?.takeIf { it.item === item } ?: buildWordCache(item)
+        if (cache == null) {
+            tv.clearHighlight()
+            return false
+        }
+        wordCache = cache
+        if (time == lastPaintedTime) return true
+        lastPaintedTime = time
+        tv.ensureContent(cache.text)
+        val alphas = cache.alphas
+        val words = item.words
+        for (w in words.indices) {
+            val word = words[w]
+            val length = word.content.length
+            if (length <= 0) continue
+            val progress =
+                when {
+                    time <= word.startTime -> 0f
+                    time >= word.endTime -> 1f
+                    else -> (time - word.startTime).toFloat() / (word.endTime - word.startTime).coerceAtLeast(1L).toFloat()
+                }
+            val alpha = ((WORD_UNSUNG_ALPHA + (1f - WORD_UNSUNG_ALPHA) * progress) * 255f).roundToInt()
+            val start = cache.starts[w]
+            val end = (start + length).coerceAtMost(alphas.size)
+            for (k in start until end) alphas[k] = alpha
+        }
+        tv.setHighlight(alphas)
+        return true
+    }
+
+    /**
+     * 解析一条逐字歌词：拼出整句文本 + 每个词在文本里的起始偏移。
+     *
+     * words 拼出来的文本与整句文本不一致时放弃逐字（句子里夹了未定时的补充文本，
+     * 硬套会让高亮错位），返回 null 让调用方退回整句。
+     */
+    private fun buildWordCache(item: LyricItem.WordsLyric): WordCache? {
+        val words = item.words
+        if (words.isEmpty()) return null
+        val builder = StringBuilder()
+        val starts = IntArray(words.size)
+        words.forEachIndexed { i, word ->
+            starts[i] = builder.length
+            builder.append(word.content)
+        }
+        val text = builder.toString()
+        if (text.isEmpty() || text != item.getSentenceContent()) return null
+        return WordCache(item, text, starts, IntArray(text.length))
     }
 
     /**
@@ -491,12 +582,12 @@ class FloatingLyricsService : Service() {
      * 快歌 / 拖进度条时容易串台；单纯浮入已经足够消除硬切，而且不会把上一次动画卡在半路。
      */
     private fun swapLine(
-        tv: TextView,
+        tv: LyricsLineView,
         text: String,
         riseDp: Float,
         durationMs: Long,
     ) {
-        if (tv.text.toString() == text) {
+        if (tv.textContent == text) {
             // 内容没变，但上一次动画可能被打断，留了半透明/位移的残影：复位
             if (tv.alpha != 1f || tv.translationY != 0f) {
                 tv.animate().cancel()
@@ -506,7 +597,7 @@ class FloatingLyricsService : Service() {
             return
         }
         tv.animate().cancel()
-        tv.text = text
+        tv.setContent(text)
         tv.alpha = 0f
         tv.translationY = dp(riseDp).toFloat()
         tv
@@ -526,8 +617,9 @@ class FloatingLyricsService : Service() {
         }
 
     private fun showPlaceholder() {
+        currentLine.clearHighlight()
         swapLine(prevLine, "", PREV_NEXT_RISE_DP, SIDE_ANIM_MS)
-        swapLine(currentLine, getString(R.string.floating_lyrics_idle), CURRENT_RISE_DP, CURRENT_ANIM_MS)
+        swapLine(currentLine, idleText, CURRENT_RISE_DP, CURRENT_ANIM_MS)
         swapLine(nextLine, "", PREV_NEXT_RISE_DP, SIDE_ANIM_MS)
     }
 
@@ -579,8 +671,14 @@ class FloatingLyricsService : Service() {
         private const val CHANNEL = "floating_lyrics"
         private const val NOTIFICATION_ID = 2401
 
-        /** 100ms：逐字高亮要跟得上唱，200ms 会一顿一顿。 */
+        /** 慢速轮询：只有换行判断需要它，普通 LRC 够用。 */
         private const val TICK_MS = 100L
+
+        /** 逐字歌词按帧跑，≈60fps。 */
+        private const val FRAME_MS = 16L
+
+        /** 播放位置真值的采样间隔：读一次是一次跨进程同步调用，不能每帧都问。 */
+        private const val POSITION_SAMPLE_MS = 400L
         private const val PREFS = "floating_lyrics_pos"
         private const val KEY_X = "x"
         private const val KEY_Y = "y"
@@ -634,13 +732,72 @@ class FloatingLyricsService : Service() {
 /**
  * 桌面歌词的单行 View。
  *
- * 「浓度」超过 100% 后 alpha 已经封顶（255），再抬没意义，所以把多出来的那部分换成**多画一遍**：
- * 先用更大半径、更实的阴影铺一层底，再画正文与正常阴影。视觉上光晕更厚、字缘更实，
- * 比单纯堆 alpha 更能压住浅色壁纸，也不会把白字糊成一团。
+ * 不用 TextView 的原因有两个，都在帧率上：
+ * 1. 逐字高亮原来靠 `setText(SpannableString)`，每次都要重新测量排版，10fps 就顶天了；
+ *    这里排版（[StaticLayout]）只在文本 / 字号 / 宽度变化时重建，逐字只改每字符 alpha
+ *    再 invalidate，一次绘制才能压到毫秒级。
+ * 2. 「浓度」超过 100% 后 alpha 已封顶（255），多出来的部分换成**多画一遍**更大半径的阴影：
+ *    光晕更厚、字缘更实，比堆 alpha 更能压住浅色壁纸，也不会把白字糊成一团。
  */
 private class LyricsLineView(
     context: Context,
-) : TextView(context) {
+) : View(context) {
+    private val textPaint =
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.DEFAULT
+        }
+
+    private var content: String = ""
+    private var staticLayout: StaticLayout? = null
+
+    /** 每字符 alpha（0~255），与 [content] 等长；null 表示整句同色。 */
+    private var charAlphas: IntArray? = null
+
+    /** 整句颜色；逐字时只取它的 RGB 和 alpha，逐字 alpha 再乘上去。 */
+    var lineColor: Int = Color.WHITE
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
+    var bold: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            textPaint.typeface = if (value) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            rebuildLayout()
+        }
+
+    var textSizePx: Float = 0f
+        set(value) {
+            if (field == value) return
+            field = value
+            textPaint.textSize = value
+            rebuildLayout()
+        }
+
+    var maxLineCount: Int = 3
+        set(value) {
+            if (field == value) return
+            field = value
+            rebuildLayout()
+        }
+
+    var minWidthPx: Int = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            rebuildLayout()
+        }
+
+    var maxWidthPx: Int = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            rebuildLayout()
+        }
+
     var shadowRadiusPx = 0f
     var shadowDyPx = 0f
     var shadowColorValue = Color.BLACK
@@ -648,17 +805,141 @@ private class LyricsLineView(
     /** 0 = 只画一遍；>0 时先画一遍更强的阴影（0~1，对应浓度 100%~150%）。 */
     var extraPass = 0f
 
+    val textContent: String get() = content
+
+    fun setContent(text: String) {
+        if (content == text) return
+        content = text
+        charAlphas = null
+        rebuildLayout()
+    }
+
+    /** 逐字文本与整句文本一致时不该再重建排版；不一致才同步（多一层保险）。 */
+    fun ensureContent(text: String) {
+        if (content != text) setContent(text)
+    }
+
+    /**
+     * 逐字进度：直接换掉 alpha 数组（调用方复用同一个数组改值），只重画不重排。
+     */
+    fun setHighlight(alphas: IntArray?) {
+        charAlphas = alphas
+        invalidate()
+    }
+
+    /** 退回整句：本来就没有高亮时不要白刷一帧。 */
+    fun clearHighlight() {
+        if (charAlphas == null) return
+        charAlphas = null
+        invalidate()
+    }
+
+    private fun rebuildLayout() {
+        if (textSizePx <= 0f) {
+            staticLayout = null
+            requestLayout()
+            return
+        }
+        val width = desiredWidth()
+        staticLayout =
+            StaticLayout.Builder
+                .obtain(content, 0, content.length, textPaint, width)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setMaxLines(maxLineCount)
+                .setLineSpacing(0f, 1.08f)
+                .setIncludePad(false)
+                .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+                .build()
+        requestLayout()
+        invalidate()
+    }
+
+    /** 宽度随内容伸展：下限是基准行宽（短句不缩成一条），上限是屏幕宽（长句换行）。 */
+    private fun desiredWidth(): Int {
+        val min = minWidthPx.coerceAtLeast(1)
+        if (content.isEmpty()) return min
+        val wanted = ceil(Layout.getDesiredWidth(content, textPaint).toDouble()).toInt()
+        return wanted.coerceIn(min, maxWidthPx.coerceAtLeast(min))
+    }
+
+    override fun onMeasure(
+        widthMeasureSpec: Int,
+        heightMeasureSpec: Int,
+    ) {
+        val sl = staticLayout
+        setMeasuredDimension(
+            resolveSize(maxOf(sl?.width ?: 0, minWidthPx), widthMeasureSpec),
+            resolveSize(sl?.height ?: 0, heightMeasureSpec),
+        )
+    }
+
     override fun onDraw(canvas: Canvas) {
+        val sl = staticLayout ?: return
+        if (content.isEmpty()) return
         if (extraPass > 0f && shadowRadiusPx > 0f) {
-            paint.setShadowLayer(
+            textPaint.setShadowLayer(
                 shadowRadiusPx * (1f + extraPass * 1.6f),
                 0f,
                 shadowDyPx * (1f + extraPass),
                 shadowColorValue,
             )
-            super.onDraw(canvas)
+            drawLines(canvas, sl)
         }
-        paint.setShadowLayer(shadowRadiusPx, 0f, shadowDyPx, shadowColorValue)
-        super.onDraw(canvas)
+        textPaint.setShadowLayer(shadowRadiusPx, 0f, shadowDyPx, shadowColorValue)
+        drawLines(canvas, sl)
     }
+
+    /**
+     * 按行分段绘制：行内连续的相同 alpha 合并成一次 drawText。
+     *
+     * 一句 30~40 个字通常只有「已唱 / 正在渐变的那个字 / 未唱」三段，阴影也就画三次，
+     * 比原来每个字一个 span 各画一遍省得多。
+     */
+    private fun drawLines(
+        canvas: Canvas,
+        sl: StaticLayout,
+    ) {
+        val alphas = charAlphas?.takeIf { it.size == content.length }
+        val base = lineColor
+        val red = Color.red(base)
+        val green = Color.green(base)
+        val blue = Color.blue(base)
+        val baseAlpha = Color.alpha(base)
+        for (line in 0 until sl.lineCount) {
+            val lineStart = sl.getLineStart(line)
+            val lineEnd = sl.getLineVisibleEnd(line)
+            if (lineEnd <= lineStart) continue
+            val baseline = sl.getLineBaseline(line).toFloat()
+            var x = sl.getLineLeft(line)
+            var i = lineStart
+            while (i < lineEnd) {
+                val alpha = if (alphas == null) baseAlpha else scaleAlpha(alphas[i], baseAlpha)
+                var j = i + 1
+                if (alphas == null) {
+                    j = lineEnd
+                } else {
+                    while (j < lineEnd && scaleAlpha(alphas[j], baseAlpha) == alpha) j++
+                }
+                textPaint.color = Color.argb(alpha, red, green, blue)
+                canvas.drawText(content, i, j, x, baseline, textPaint)
+                x += textPaint.measureText(content, i, j)
+                i = j
+            }
+        }
+    }
+
+    /** 逐字 alpha 乘整句 alpha（上下句本身就是半透明的）。 */
+    private fun scaleAlpha(
+        wordAlpha: Int,
+        baseAlpha: Int,
+    ): Int = if (baseAlpha == 255) wordAlpha else (wordAlpha * baseAlpha + 127) / 255
 }
+
+/** 逐字歌词的解析缓存：拼接好的整句、每个词的起始偏移、复用的 alpha 数组。 */
+private class WordCache(
+    val item: LyricItem.WordsLyric,
+    val text: String,
+    val starts: IntArray,
+    val alphas: IntArray,
+)
