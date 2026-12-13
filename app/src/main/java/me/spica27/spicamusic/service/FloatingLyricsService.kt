@@ -39,6 +39,7 @@ import me.spica27.spicamusic.common.entity.findPlayingIndex
 import me.spica27.spicamusic.common.entity.getSentenceContent
 import me.spica27.spicamusic.feature.lyrics.domain.LyricsUseCases
 import me.spica27.spicamusic.feature.player.domain.PlayerUseCases
+import me.spica27.spicamusic.feature.settings.domain.SettingsUseCases
 import me.spica27.spicamusic.ui.player.LyricsViewModel
 import org.koin.android.ext.android.inject
 import timber.log.Timber
@@ -56,6 +57,7 @@ import timber.log.Timber
 class FloatingLyricsService : Service() {
     private val player: PlayerUseCases by inject()
     private val lyricsUseCases: LyricsUseCases by inject()
+    private val settings: SettingsUseCases by inject()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -78,6 +80,10 @@ class FloatingLyricsService : Service() {
 
     private var mediaJob: Job? = null
 
+    /** 外观偏好：背景底开关、字号缩放（1.0 = 100%）。由设置页写入，服务实时跟随。 */
+    private var bgEnabled = true
+    private var fontScale = 1f
+
     override fun onCreate() {
         super.onCreate()
         if (!canOverlay()) {
@@ -88,6 +94,8 @@ class FloatingLyricsService : Service() {
         ensureChannel()
         startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         buildWindow()
+        applyAppearance()
+        observeAppearance()
         observeMedia()
         mainHandler.post(tick)
         Timber.i("FloatingLyrics: 服务启动")
@@ -117,21 +125,10 @@ class FloatingLyricsService : Service() {
     private fun wm(): WindowManager = windowManager ?: (getSystemService(WINDOW_SERVICE) as WindowManager).also { windowManager = it }
 
     private fun buildView(): LinearLayout {
-        val density = resources.displayMetrics.density
-
-        fun dp(v: Float) = (v * density).toInt()
-
         val container =
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background =
-                    GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = dp(14f).toFloat()
-                        setColor(Color.argb(150, 12, 12, 14))
-                        setStroke(dp(1f), Color.argb(60, 255, 255, 255))
-                    }
                 setPadding(dp(18f), dp(12f), dp(18f), dp(12f))
                 // 左右透明区域点击穿透；只有歌词本体接收拖动
                 layoutParams =
@@ -141,17 +138,17 @@ class FloatingLyricsService : Service() {
                     )
             }
 
-        prevLine = makeLine(15f, Color.argb(170, 255, 255, 255), false)
-        currentLine = makeLine(21f, Color.WHITE, true)
-        nextLine = makeLine(15f, Color.argb(170, 255, 255, 255), false)
+        prevLine = makeLine(Color.argb(170, 255, 255, 255), false)
+        currentLine = makeLine(Color.WHITE, true)
+        nextLine = makeLine(Color.argb(170, 255, 255, 255), false)
 
-        // 每行 match_parent 让三行等宽居中；整个容器宽度由最长一行撑开
+        // 三行等宽居中；整个容器宽度由行宽撑开，字号变化时由 applyAppearance 同步调整
         listOf(prevLine, currentLine, nextLine).forEach { tv ->
             container.addView(
                 tv,
                 LinearLayout
                     .LayoutParams(
-                        dp(260f),
+                        dp(BASE_LINE_WIDTH_DP),
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                     ).apply {
                         topMargin = dp(2f)
@@ -165,19 +162,69 @@ class FloatingLyricsService : Service() {
     }
 
     private fun makeLine(
-        textSizeSp: Float,
         color: Int,
         bold: Boolean,
     ): TextView =
         TextView(this).apply {
-            textSize = textSizeSp
             setTextColor(color)
             gravity = Gravity.CENTER
             maxLines = 1
             isSingleLine = true
             ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            // 无背景时靠阴影保证在浅色壁纸上仍能看清
             setShadowLayer(4f, 0f, 0f, Color.argb(180, 0, 0, 0))
+        }
+
+    private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
+
+    // ── 外观 ──────────────────────────────────────────────────────────
+
+    /** 设置页改外观时，服务与 UI 同进程共用同一个 DataStore，写值后这里立刻收到。 */
+    private fun observeAppearance() {
+        scope.launch {
+            settings
+                .getBoolean(SettingsUseCases.Keys.FLOATING_LYRICS_BG_ENABLED, true)
+                .collect {
+                    bgEnabled = it
+                    applyAppearance()
+                }
+        }
+        scope.launch {
+            settings
+                .getFloat(SettingsUseCases.Keys.FLOATING_LYRICS_FONT_SCALE, 1f)
+                .collect {
+                    fontScale = it
+                    applyAppearance()
+                }
+        }
+    }
+
+    /** 把当前外观一次性应用到已挂载的 View，不重建窗口、不打断拖动。 */
+    private fun applyAppearance() {
+        val view = rootView ?: return
+        view.background = if (bgEnabled) backgroundDrawable() else null
+        val scale = fontScale.coerceIn(0.6f, 2f)
+        prevLine.textSize = BASE_SIDE_TEXT_SP * scale
+        currentLine.textSize = BASE_CURRENT_TEXT_SP * scale
+        nextLine.textSize = BASE_SIDE_TEXT_SP * scale
+        val width = dp(BASE_LINE_WIDTH_DP * scale)
+        listOf(prevLine, currentLine, nextLine).forEach { tv ->
+            (tv.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                if (lp.width != width) {
+                    lp.width = width
+                    tv.layoutParams = lp
+                }
+            }
+        }
+    }
+
+    private fun backgroundDrawable(): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14f).toFloat()
+            setColor(Color.argb(150, 12, 12, 14))
+            setStroke(dp(1f), Color.argb(60, 255, 255, 255))
         }
 
     /** 拖动：只认歌词本体，抬手保存位置。 */
@@ -233,7 +280,7 @@ class FloatingLyricsService : Service() {
         lp.gravity = Gravity.TOP or Gravity.START
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // 默认落在屏幕上方居中的歌词位：水平居中、垂直约 1/4 高度，避开状态栏
-        val centeredX = ((resources.displayMetrics.widthPixels - 260 * resources.displayMetrics.density) / 2f).toInt()
+        val centeredX = ((resources.displayMetrics.widthPixels - dp(BASE_LINE_WIDTH_DP + 36f)) / 2f).toInt()
         lp.x = prefs.getInt(KEY_X, centeredX.coerceAtLeast(0))
         lp.y = prefs.getInt(KEY_Y, resources.displayMetrics.heightPixels / 4)
         return lp
@@ -380,6 +427,11 @@ class FloatingLyricsService : Service() {
         private const val PREFS = "floating_lyrics_pos"
         private const val KEY_X = "x"
         private const val KEY_Y = "y"
+
+        /** 100% 字号时的基准值；设置页只存缩放比例，服务按比例换算。 */
+        private const val BASE_SIDE_TEXT_SP = 15f
+        private const val BASE_CURRENT_TEXT_SP = 21f
+        private const val BASE_LINE_WIDTH_DP = 260f
 
         /** 供设置页调用：启动 / 停止悬浮歌词。 */
         fun start(context: Context) {

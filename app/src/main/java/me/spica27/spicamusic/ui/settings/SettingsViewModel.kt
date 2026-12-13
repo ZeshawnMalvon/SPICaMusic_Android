@@ -103,6 +103,30 @@ class SettingsViewModel(
         }
     }
 
+    // 桌面歌词外观：服务与 UI 同进程、共用同一个 DataStore，写值后服务会立刻收到并应用到悬浮窗，
+    // 不需要重启服务。背景默认开（保持原有半透明底），字号默认 100%。
+    val floatingLyricsBgEnabled =
+        settingsUseCases
+            .getBoolean(SettingsUseCases.Keys.FLOATING_LYRICS_BG_ENABLED, true)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setFloatingLyricsBgEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsUseCases.setBoolean(SettingsUseCases.Keys.FLOATING_LYRICS_BG_ENABLED, enabled)
+        }
+    }
+
+    val floatingLyricsFontScale =
+        settingsUseCases
+            .getFloat(SettingsUseCases.Keys.FLOATING_LYRICS_FONT_SCALE, 1f)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, 1f)
+
+    fun setFloatingLyricsFontScale(scale: Float) {
+        viewModelScope.launch {
+            settingsUseCases.setFloat(SettingsUseCases.Keys.FLOATING_LYRICS_FONT_SCALE, scale)
+        }
+    }
+
     // ==================== 播放行为 ====================
 
     /** 播放速度（0.5x ~ 2.0x），持久化在 player.xml，播放中改动立即生效。 */

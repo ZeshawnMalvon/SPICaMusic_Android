@@ -980,4 +980,11 @@
   <string name="settings_floating_lyrics_title">Desktop lyrics</string>
   <string name="settings_floating_lyrics_subtitle">Float lyrics over other apps, drag to move</string>
   <string name="settings_floating_lyrics_permission">Grant \"Display over other apps\" permission to enable</string>
+  <string name="settings_floating_lyrics_bg_title">Desktop lyrics background</string>
+  <string name="settings_floating_lyrics_bg_subtitle">Semi-transparent rounded backdrop; off shows text only</string>
+  <string name="settings_floating_lyrics_font_title">Desktop lyrics font size</string>
+  <string name="settings_floating_lyrics_font_subtitle">Scale of the current and adjacent lines</string>
+  <string name="settings_floating_lyrics_font_smaller">Smaller than default</string>
+  <string name="settings_floating_lyrics_font_normal">Default size</string>
+  <string name="settings_floating_lyrics_font_larger">Larger than default</string>
 </resources>

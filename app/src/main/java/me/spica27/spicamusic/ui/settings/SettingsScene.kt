@@ -157,6 +157,8 @@ fun SettingsScreen(
     val bottomBarLayout by viewModel.bottomBarLayout.collectAsStateWithLifecycle()
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
     val floatingLyricsEnabled by viewModel.floatingLyricsEnabled.collectAsStateWithLifecycle()
+    val floatingLyricsBgEnabled by viewModel.floatingLyricsBgEnabled.collectAsStateWithLifecycle()
+    val floatingLyricsFontScale by viewModel.floatingLyricsFontScale.collectAsStateWithLifecycle()
     val playbackSpeed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
     val resumeOnStart by viewModel.resumeOnStart.collectAsStateWithLifecycle()
     val backgroundValue by viewModel.dynamicSpectrumBackground.collectAsStateWithLifecycle()
@@ -415,6 +417,30 @@ fun SettingsScreen(
                         checked = floatingLyricsEnabled,
                         onCheckedChange = ::toggleFloatingLyrics,
                     )
+                    // 桌面歌词的外观子项：写进同一个 DataStore，服务实时跟随，无需重启
+                    if (floatingLyricsEnabled) {
+                        SettingsItemDivider()
+                        SwitchRow(
+                            title = stringResource(R.string.settings_floating_lyrics_bg_title),
+                            summary = stringResource(R.string.settings_floating_lyrics_bg_subtitle),
+                            icon = Icons.Default.Layers,
+                            checked = floatingLyricsBgEnabled,
+                            onCheckedChange = viewModel::setFloatingLyricsBgEnabled,
+                        )
+                        SettingsItemDivider()
+                        val fontOptions = rememberFloatingLyricsFontOptions()
+                        InlineSelectRow(
+                            rowKey = "floating_lyrics_font_scale",
+                            title = stringResource(R.string.settings_floating_lyrics_font_title),
+                            summary = stringResource(R.string.settings_floating_lyrics_font_subtitle),
+                            icon = Icons.Default.Tune,
+                            options = fontOptions,
+                            currentValue = floatingLyricsFontScale.toString(),
+                            expandedKey = expandedRowKey,
+                            onExpandChange = { expandedRowKey = it },
+                            onValueChange = { viewModel.setFloatingLyricsFontScale(it.toFloat()) },
+                        )
+                    }
                     SettingsItemDivider()
                     val speedOptions = rememberSpeedOptions()
                     InlineSelectRow(
@@ -1112,6 +1138,32 @@ private fun rememberColorStyleOptions(): ImmutableList<SettingsOption> {
                     Icons.Default.Layers,
                 ),
             ),
+        )
+    }
+}
+
+/** 桌面歌词字号档位：值是缩放比例（float 以字符串持久化），标签直接显示百分比。 */
+@Composable
+private fun rememberFloatingLyricsFontOptions(): ImmutableList<SettingsOption> {
+    val normal = stringResource(R.string.settings_floating_lyrics_font_normal)
+    val smaller = stringResource(R.string.settings_floating_lyrics_font_smaller)
+    val larger = stringResource(R.string.settings_floating_lyrics_font_larger)
+    return remember(normal, smaller, larger) {
+        ImmutableList.copyOf(
+            listOf("0.8", "0.9", "1.0", "1.1", "1.2", "1.3", "1.5").map { value ->
+                val scale = value.toFloat()
+                SettingsOption(
+                    value = value,
+                    label = "${(scale * 100).toInt()}%",
+                    description =
+                        when {
+                            scale == 1f -> normal
+                            scale < 1f -> smaller
+                            else -> larger
+                        },
+                    icon = Icons.Default.Tune,
+                )
+            },
         )
     }
 }

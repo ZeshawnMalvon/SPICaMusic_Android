@@ -979,4 +979,11 @@
   <string name="settings_floating_lyrics_title">桌面歌詞</string>
   <string name="settings_floating_lyrics_subtitle">歌詞懸浮在其他應用程式之上，可拖曳位置</string>
   <string name="settings_floating_lyrics_permission">需先授予「顯示在其他應用程式上層」權限</string>
+  <string name="settings_floating_lyrics_bg_title">桌面歌詞背景</string>
+  <string name="settings_floating_lyrics_bg_subtitle">半透明圓角底板，關閉後只顯示文字</string>
+  <string name="settings_floating_lyrics_font_title">桌面歌詞字號</string>
+  <string name="settings_floating_lyrics_font_subtitle">當前句與上下句同步縮放</string>
+  <string name="settings_floating_lyrics_font_smaller">比預設更小</string>
+  <string name="settings_floating_lyrics_font_normal">預設大小</string>
+  <string name="settings_floating_lyrics_font_larger">比預設更大</string>
 </resources>

@@ -15,6 +15,8 @@ class SettingsUseCases(
         val THEME_COLOR_STYLE = PreferencesManager.Keys.THEME_COLOR_STYLE
         val KEEP_SCREEN_ON = PreferencesManager.Keys.KEEP_SCREEN_ON
         val FLOATING_LYRICS_ENABLED = PreferencesManager.Keys.FLOATING_LYRICS_ENABLED
+        val FLOATING_LYRICS_BG_ENABLED = PreferencesManager.Keys.FLOATING_LYRICS_BG_ENABLED
+        val FLOATING_LYRICS_FONT_SCALE = PreferencesManager.Keys.FLOATING_LYRICS_FONT_SCALE
         val DYNAMIC_SPECTRUM_BACKGROUND = PreferencesManager.Keys.DYNAMIC_SPECTRUM_BACKGROUND
         val DYNAMIC_COVER_TYPE = PreferencesManager.Keys.DYNAMIC_COVER_TYPE
         val PROGRESS_BAR_STYLE = PreferencesManager.Keys.PROGRESS_BAR_STYLE
