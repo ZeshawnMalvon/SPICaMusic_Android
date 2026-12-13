@@ -973,4 +973,10 @@
   <string name="stats_all_time">全部時間</string>
   <string name="stats_top_songs">最常聽</string>
   <string name="stats_total_time">聽歌時長</string>
+  <string name="floating_lyrics_title">桌面歌詞</string>
+  <string name="floating_lyrics_notification">懸浮歌詞已開啟</string>
+  <string name="floating_lyrics_idle">暫無歌詞</string>
+  <string name="settings_floating_lyrics_title">桌面歌詞</string>
+  <string name="settings_floating_lyrics_subtitle">歌詞懸浮在其他應用程式之上，可拖曳位置</string>
+  <string name="settings_floating_lyrics_permission">需先授予「顯示在其他應用程式上層」權限</string>
 </resources>

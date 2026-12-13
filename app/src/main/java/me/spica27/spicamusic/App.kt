@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -28,9 +29,11 @@ import me.spica27.spicamusic.feature.library.domain.ScanFolderUseCases
 import me.spica27.spicamusic.feature.library.domain.libraryDomainModule
 import me.spica27.spicamusic.feature.lyrics.domain.lyricsDomainModule
 import me.spica27.spicamusic.feature.player.domain.playerDomainModule
+import me.spica27.spicamusic.feature.settings.domain.SettingsUseCases
 import me.spica27.spicamusic.feature.settings.domain.settingsDomainModule
 import me.spica27.spicamusic.player.api.IMusicPlayer
 import me.spica27.spicamusic.player.impl.SpicaPlayer
+import me.spica27.spicamusic.service.FloatingLyricsService
 import me.spica27.spicamusic.service.PlaybackService
 import me.spica27.spicamusic.service.webdav.WebDavAudioCache
 import me.spica27.spicamusic.storage.impl.di.storageModule
@@ -59,6 +62,8 @@ class App : Application() {
     private val songDao: me.spica27.spicamusic.storage.impl.dao.SongDao by inject()
 
     private val webDavLibrary: me.spica27.spicamusic.storage.impl.webdav.WebDavLibrary by inject()
+
+    private val settingsUseCases: SettingsUseCases by inject()
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -153,6 +158,17 @@ class App : Application() {
         appScope.launch {
             runCatching { FeiniuClient.ensureSession(this@App) }
                 .onFailure { Timber.w(it, "飞牛会话续期失败") }
+        }
+
+        // 桌面歌词：开关持久化为开且有权限时恢复悬浮窗（进程被杀 / 重启后）
+        appScope.launch {
+            runCatching {
+                val enabled =
+                    settingsUseCases.getBoolean(SettingsUseCases.Keys.FLOATING_LYRICS_ENABLED, false).first()
+                if (enabled && FloatingLyricsService.canDraw(this@App)) {
+                    FloatingLyricsService.start(this@App)
+                }
+            }.onFailure { Timber.w(it, "桌面歌词恢复失败") }
         }
 
         // 启动 MediaStore 变更监听

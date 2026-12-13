@@ -1,5 +1,10 @@
 package me.spica27.spicamusic.ui.settings
 
+import android.content.Intent
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -52,6 +57,7 @@ import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LensBlur
 import androidx.compose.material.icons.filled.LocationCity
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.Palette
@@ -88,6 +94,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,6 +111,7 @@ import me.spica27.spicamusic.common.entity.DynamicSpectrumBackground
 import me.spica27.spicamusic.common.entity.ProgressBarStyle
 import me.spica27.spicamusic.common.entity.ThemeColorStyle
 import me.spica27.spicamusic.common.entity.ThemeMode
+import me.spica27.spicamusic.service.FloatingLyricsService
 import me.spica27.spicamusic.ui.navigation.AboutRoute
 import me.spica27.spicamusic.ui.navigation.AudioEffectsRoute
 import me.spica27.spicamusic.ui.navigation.FeiniuRoute
@@ -148,6 +156,7 @@ fun SettingsScreen(
     val liquidGlassEnabled by viewModel.liquidGlassEnabled.collectAsStateWithLifecycle()
     val bottomBarLayout by viewModel.bottomBarLayout.collectAsStateWithLifecycle()
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
+    val floatingLyricsEnabled by viewModel.floatingLyricsEnabled.collectAsStateWithLifecycle()
     val playbackSpeed by viewModel.playbackSpeed.collectAsStateWithLifecycle()
     val resumeOnStart by viewModel.resumeOnStart.collectAsStateWithLifecycle()
     val backgroundValue by viewModel.dynamicSpectrumBackground.collectAsStateWithLifecycle()
@@ -156,6 +165,37 @@ fun SettingsScreen(
     val colorStyleValue by viewModel.themeColorStyle.collectAsStateWithLifecycle()
     val playerViewModel = LocalPlayerViewModel.current
     val sleepTimer by playerViewModel.sleepTimer.collectAsStateWithLifecycle()
+
+    // ── 桌面歌词：开关需要先拿悬浮窗权限，再启停服务 ──────────────────
+    val context = LocalContext.current
+    val overlayLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            if (FloatingLyricsService.canDraw(context)) {
+                viewModel.setFloatingLyricsEnabled(true)
+                FloatingLyricsService.start(context)
+            } else {
+                Toast.makeText(context, context.getString(R.string.settings_floating_lyrics_permission), Toast.LENGTH_LONG).show()
+            }
+        }
+
+    fun toggleFloatingLyrics(enable: Boolean) {
+        if (!enable) {
+            viewModel.setFloatingLyricsEnabled(false)
+            FloatingLyricsService.stop(context)
+            return
+        }
+        if (FloatingLyricsService.canDraw(context)) {
+            viewModel.setFloatingLyricsEnabled(true)
+            FloatingLyricsService.start(context)
+        } else {
+            val intent =
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:${context.packageName}"),
+                )
+            overlayLauncher.launch(intent)
+        }
+    }
 
     // 入场窗口与音乐页一致：播完 850ms 再关门，避免 play 翻转把动画 snap 掉
     var playEntrance by remember { mutableStateOf(true) }
@@ -366,6 +406,14 @@ fun SettingsScreen(
                         icon = Icons.Default.Visibility,
                         checked = keepScreenOn,
                         onCheckedChange = viewModel::setKeepScreenOn,
+                    )
+                    SettingsItemDivider()
+                    SwitchRow(
+                        title = stringResource(R.string.settings_floating_lyrics_title),
+                        summary = stringResource(R.string.settings_floating_lyrics_subtitle),
+                        icon = Icons.Default.Lyrics,
+                        checked = floatingLyricsEnabled,
+                        onCheckedChange = ::toggleFloatingLyrics,
                     )
                     SettingsItemDivider()
                     val speedOptions = rememberSpeedOptions()

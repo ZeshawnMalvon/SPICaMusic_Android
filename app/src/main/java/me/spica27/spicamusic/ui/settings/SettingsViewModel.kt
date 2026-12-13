@@ -90,6 +90,19 @@ class SettingsViewModel(
         }
     }
 
+    // 桌面歌词开关：只持久化状态；悬浮窗权限申请与服务的启停由设置页（持有 Context）负责。
+    // App 启动时会读这个值自动恢复服务。
+    val floatingLyricsEnabled =
+        settingsUseCases
+            .getBoolean(SettingsUseCases.Keys.FLOATING_LYRICS_ENABLED, false)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setFloatingLyricsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsUseCases.setBoolean(SettingsUseCases.Keys.FLOATING_LYRICS_ENABLED, enabled)
+        }
+    }
+
     // ==================== 播放行为 ====================
 
     /** 播放速度（0.5x ~ 2.0x），持久化在 player.xml，播放中改动立即生效。 */

@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 桌面歌词悬浮窗：Android O 起 TYPE_APPLICATION_OVERLAY 需要此权限 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <uses-permission
         android:name="android.permission.SEND_SMS"
@@ -105,6 +107,11 @@
 
         <service
             android:name=".service.LibraryTransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".service.FloatingLyricsService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

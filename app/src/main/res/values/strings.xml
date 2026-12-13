@@ -974,4 +974,10 @@
   <string name="stats_all_time">All time</string>
   <string name="stats_top_songs">Most played</string>
   <string name="stats_total_time">Listening time</string>
+  <string name="floating_lyrics_title">Desktop lyrics</string>
+  <string name="floating_lyrics_notification">Floating lyrics are on</string>
+  <string name="floating_lyrics_idle">No lyrics</string>
+  <string name="settings_floating_lyrics_title">Desktop lyrics</string>
+  <string name="settings_floating_lyrics_subtitle">Float lyrics over other apps, drag to move</string>
+  <string name="settings_floating_lyrics_permission">Grant \"Display over other apps\" permission to enable</string>
 </resources>
